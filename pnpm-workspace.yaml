@@ -1,0 +1,20 @@
+packages:
+  - apps/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - prisma
+  - argon2
+  - '@nestjs/core'
+  - sharp
+  - unrs-resolver
+  - esbuild
+  - '@parcel/watcher'
+
+# Security overrides for transitive dependencies of the Prisma CLI config loader.
+# Remove when Prisma ships patched versions (see ADR 013).
+overrides:
+  effect: 3.22.6
+  deepmerge-ts: ^8.0.0

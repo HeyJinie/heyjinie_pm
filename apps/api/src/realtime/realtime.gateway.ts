@@ -1,0 +1,125 @@
+import { Inject, Logger, type OnModuleDestroy } from '@nestjs/common';
+import {
+  ConnectedSocket,
+  MessageBody,
+  OnGatewayConnection,
+  OnGatewayInit,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+} from '@nestjs/websockets';
+import { createAdapter } from '@socket.io/redis-adapter';
+import Redis from 'ioredis';
+import type { Server, Socket } from 'socket.io';
+import { APP_CONFIG, type AppConfig } from '../config/config.module';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { PermissionsService } from '../permissions/permissions.service';
+import { SessionService } from '../auth/session.service';
+import { RealtimeService } from './realtime.service';
+
+@WebSocketGateway({
+  cors: { origin: true, credentials: true },
+  path: '/socket.io',
+})
+export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnModuleDestroy {
+  private readonly logger = new Logger(RealtimeGateway.name);
+  private pub: Redis | null = null;
+  private sub: Redis | null = null;
+
+  @WebSocketServer()
+  server!: Server;
+
+  constructor(
+    private readonly sessions: SessionService,
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly permissions: PermissionsService,
+    private readonly realtime: RealtimeService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  async afterInit(server: Server): Promise<void> {
+    this.realtime.attach(server);
+    if (this.config.NODE_ENV === 'test') return;
+    try {
+      this.pub = new Redis(this.config.REDIS_URL, { maxRetriesPerRequest: null });
+      this.sub = this.pub.duplicate();
+      await Promise.all([waitUntilReady(this.pub), waitUntilReady(this.sub)]);
+      server.adapter(createAdapter(this.pub, this.sub));
+    } catch (error) {
+      this.logger.warn(`Redis adapter unavailable: ${(error as Error).message}`);
+    }
+  }
+
+  onModuleDestroy(): void {
+    this.pub?.disconnect();
+    this.sub?.disconnect();
+  }
+
+  async handleConnection(client: Socket): Promise<void> {
+    const cookie = client.handshake.headers.cookie ?? '';
+    const token = readCookie(cookie, this.config.SESSION_COOKIE_NAME);
+    const auth = token ? await this.sessions.validate(token) : null;
+    if (!auth) {
+      client.disconnect(true);
+      return;
+    }
+    (client.data as { auth?: typeof auth }).auth = auth;
+    await client.join(`user:${auth.userId}`);
+  }
+
+  @SubscribeMessage('joinProject')
+  async joinProject(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { projectId?: string },
+  ): Promise<{ ok: boolean }> {
+    const auth = (
+      client.data as { auth?: { userId: string; organizationId: string; sessionId: string } }
+    ).auth;
+    if (!auth || !body?.projectId) return { ok: false };
+    const orgPermissions = await this.permissions.forUser(auth);
+    try {
+      await this.projects.requireVisible(auth, body.projectId, orgPermissions);
+      await client.join(`project:${body.projectId}`);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  @SubscribeMessage('joinChannel')
+  async joinChannel(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { channelId?: string },
+  ): Promise<{ ok: boolean }> {
+    const auth = (client.data as { auth?: { userId: string; organizationId: string } }).auth;
+    if (!auth || !body?.channelId) return { ok: false };
+    const member = await this.prisma.chatChannelMember.findFirst({
+      where: {
+        organizationId: auth.organizationId,
+        channelId: body.channelId,
+        userId: auth.userId,
+      },
+    });
+    if (!member) return { ok: false };
+    await client.join(`channel:${body.channelId}`);
+    return { ok: true };
+  }
+}
+
+function waitUntilReady(client: Redis): Promise<void> {
+  if (client.status === 'ready') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    client.once('ready', () => resolve());
+    client.once('error', reject);
+  });
+}
+
+function readCookie(header: string, name: string): string | null {
+  for (const part of header.split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
