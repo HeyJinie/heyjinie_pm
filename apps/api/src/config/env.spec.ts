@@ -100,7 +100,7 @@ describe('parseEnv: quick login', () => {
   });
 });
 
-/** TDD spec: hosting platforms such as Railway tell the app its port via PORT. */
+/** TDD spec: hosting platforms such as Render tell the app its port via PORT. */
 describe('parseEnv: port', () => {
   it('uses PORT when API_PORT is not set', () => {
     expect(parseEnv({ ...base, PORT: '8080' }).API_PORT).toBe(8080);

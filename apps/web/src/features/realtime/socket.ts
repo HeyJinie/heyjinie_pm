@@ -7,7 +7,7 @@ let socket: Socket | null = null;
 
 /**
  * The live connection (chat, board updates, presence). In production the API
- * is on another domain (Railway) than the web app (Vercel), so the session
+ * is on another domain (Render) than the web app (Vercel), so the session
  * cookie cannot reach it: before every (re)connect we fetch a one-minute
  * ticket through the web app's /api proxy and send it in the handshake.
  * Locally both are on localhost, where the cookie would also work.

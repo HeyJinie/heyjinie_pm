@@ -1,7 +1,7 @@
 /**
  * TDD spec (written before the implementation): short-lived tickets that let
  * the browser open the live connection (Socket.IO) on the API's own domain.
- * In production the web app (Vercel) and the API (Railway) are on different
+ * In production the web app (Vercel) and the API (Render) are on different
  * domains, so the session cookie cannot reach the socket server directly.
  */
 import {

@@ -2,7 +2,7 @@
  * Short-lived tickets for opening the live connection (Socket.IO).
  *
  * In production the web app and the API are on different domains (Vercel and
- * Railway), so the browser's session cookie never reaches the socket server.
+ * Render), so the browser's session cookie never reaches the socket server.
  * The browser asks for a ticket through the web proxy (cookie + CSRF), then
  * passes it in the Socket.IO handshake. The ticket names the session, so the
  * session is still checked live (revoked or expired sessions are refused).

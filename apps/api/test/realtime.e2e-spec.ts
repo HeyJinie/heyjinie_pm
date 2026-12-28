@@ -1,6 +1,6 @@
 /**
  * TDD spec (written before the implementation): live connections when the
- * web app and the API run on different domains (Vercel + Railway).
+ * web app and the API run on different domains (Vercel + Render).
  *
  * The browser asks the API for a short-lived ticket through the web proxy
  * (cookie + CSRF), then opens Socket.IO on the API domain with that ticket.

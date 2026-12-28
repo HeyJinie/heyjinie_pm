@@ -97,7 +97,7 @@ export class RealtimeGateway
 
   /**
    * A ticket from POST /realtime/ticket (web app and API on different
-   * domains, e.g. Vercel + Railway), or the session cookie when both are on
+   * domains, e.g. Vercel + Render), or the session cookie when both are on
    * the same site (local development). Either way the session is checked live.
    */
   private async authenticate(client: Socket): Promise<AuthContext | null> {

@@ -1,0 +1,55 @@
+# Render Blueprint: the API (free web service) and Redis (free Key Value).
+# PostgreSQL comes from Neon (free; Render's free Postgres is deleted after 30 days).
+# Guide: docs/operations/deploy-vercel-render.md
+services:
+  - type: web
+    name: heyjinie-api
+    runtime: node
+    plan: free
+    region: virginia
+    branch: main
+    # Deploy only after the GitHub Actions CI run for the commit passes.
+    autoDeployTrigger: checksPass
+    # --prod=false: NODE_ENV=production would otherwise skip the build tools.
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile --prod=false &&
+      pnpm build:packages &&
+      pnpm --filter @hey/api build
+    # The free plan has no pre-deploy step, so migrations run at start.
+    startCommand: pnpm db:deploy && node apps/api/dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: COOKIE_SECURE
+        value: 'true'
+      - key: TRUST_PROXY_HOPS
+        value: '2'
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: heyjinie-redis
+          property: connectionString
+      # Asked for when the Blueprint is created:
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WEB_APP_URL
+        sync: false
+
+  - type: keyvalue
+    name: heyjinie-redis
+    plan: free
+    region: virginia
+    # BullMQ needs noeviction so queued jobs are never dropped.
+    maxmemoryPolicy: noeviction
+    # Reachable only from services in this Render workspace.
+    ipAllowList: []

@@ -202,7 +202,7 @@ Rules throughout:
 
 | Item | Notes |
 | --- | --- |
-| Hosting: Vercel (web) + Railway (API, PostgreSQL, Redis), auto-deploy on push to `main` | Config and step-by-step guide ready: [deploy-vercel-railway.md](operations/deploy-vercel-railway.md). Live connections use 1-minute tickets across the two domains; first admin via `pnpm admin:bootstrap`. |
+| Hosting (free): Vercel (web) + Render (API, Redis) + Neon (PostgreSQL), auto-deploy on push to `main` | Config and step-by-step guide ready: [deploy-vercel-render.md](operations/deploy-vercel-render.md). Web app live on Vercel; API on the Render free plan sleeps after 15 minutes idle. Live connections use 1-minute tickets across the two domains; first admin via `pnpm admin:bootstrap`. |
 | Staging, then production deploy with health checks and rollback | P5-06 |
 | Staging load test (API, WebSockets, uploads) and hosted alerts | Local probe and notes only so far |
 | GitHub App credentials and `AI_API_KEY` | Not set; GitHub and AI work in limited mode until they are |
