@@ -1,6 +1,6 @@
 # Deploying for free: Vercel (web) + Render (API, Redis) + Neon (PostgreSQL)
 
-**Cost:** $0. All three free plans need no card for this setup.
+**Cost:** $0. Neon and Vercel need no card. Render asks for a card ($1 temporary check, not a charge) only for **Blueprints**, so the steps below create the two Render services by hand, which needs no card. (`render.yaml` holds the same settings for anyone who prefers the Blueprint.)
 
 | Part | Service | Free-plan limits that matter |
 | --- | --- | --- |
@@ -36,22 +36,33 @@ Repository: `https://github.com/HeyJinie/heyjinie_pm` · Config in the repo: [`r
 
    If it ends with `&channel_binding=require`, delete that part. Keep `?sslmode=require`. This is your **DATABASE_URL**. It contains the password, so keep it private.
 
-## 2. Render: API and Redis (from the Blueprint)
+## 2. Render: API and Redis (created by hand, no card)
 
 1. Go to https://render.com and sign up with GitHub. When asked, allow the Render GitHub app access to the **HeyJinie** organization, repository `heyjinie_pm`.
-2. Click **New → Blueprint**, pick `HeyJinie/heyjinie_pm`, branch `main`. Render reads `render.yaml` and shows two resources: **heyjinie-api** (web service, Free) and **heyjinie-redis** (Key Value, Free).
-3. It asks for three values:
-   - `DATABASE_URL`: the Neon string from step 1.
-   - `CORS_ORIGINS`: your Vercel address, for example `https://heyjiniepm-git-main-heyjinie.vercel.app` (`https://`, no trailing slash).
-   - `WEB_APP_URL`: the same Vercel address.
-4. Click **Deploy Blueprint**. The first build takes about 5 minutes.
-5. Open **heyjinie-api**. The address at the top, for example `https://heyjinie-api.onrender.com`, is your **API address**. Test it: `https://<api-address>/api/v1/health` should show `"status":"ok"`.
+2. **Redis:** **+ New → Key Value**. Name `heyjinie-redis`, Region **Virginia**, Maxmemory Policy **noeviction** (BullMQ needs it so queued jobs are never dropped), Instance type **Free** → Create. When it's ready, copy its **Internal Key Value URL** (`redis://red-…:6379`).
+3. **API:** **+ New → Web Service** → `HeyJinie/heyjinie_pm`:
+   - Name `heyjinie-api`, Region **Virginia**, Branch `main`, Root Directory empty, Language **Node**, Instance type **Free**.
+   - **Build Command:** `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm build:packages && pnpm --filter @hey/api build` (`--prod=false`: NODE_ENV=production would otherwise skip the build tools).
+   - **Start Command:** `pnpm db:deploy && node apps/api/dist/main.js` (runs the migrations, then starts; the free plan has no separate pre-deploy step).
+   - **Environment Variables** (**Add from .env**):
 
-`render.yaml` sets everything else:
-- **Build:** pnpm install, then build the shared packages and the API.
-- **Start:** runs the database migrations (`pnpm db:deploy`), then starts the API. Render's free plan has no separate pre-deploy step.
-- **Health check:** `/api/v1/health`.
-- **Variables:** `NODE_ENV=production`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=2`, a random `SESSION_SECRET` (generated once by Render; don't change it, because that signs everyone out and resets two-step sign-in), and `REDIS_URL` wired to the Key Value store.
+     ```env
+     NODE_VERSION=24
+     NODE_ENV=production
+     LOG_LEVEL=info
+     COOKIE_SECURE=true
+     TRUST_PROXY_HOPS=2
+     SESSION_SECRET=<random, 32+ characters>
+     REDIS_URL=<Internal Key Value URL from step 2>
+     DATABASE_URL=<Neon connection string from step 1>
+     CORS_ORIGINS=https://<your-vercel-address>
+     WEB_APP_URL=https://<your-vercel-address>
+     ```
+
+     Generate `SESSION_SECRET` with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`. Don't change it later: that signs everyone out and resets two-step sign-in.
+   - **Advanced:** Health Check Path `/api/v1/health`; Auto-Deploy **After CI checks pass**.
+4. **Deploy Web Service.** The first build takes about 5 minutes.
+5. The address at the top of **heyjinie-api**, for example `https://heyjinie-api.onrender.com`, is your **API address**. Test it: `https://<api-address>/api/v1/health` should show `"status":"ok"`.
 
 Render sets `PORT` itself, and the API reads it.
 
@@ -97,7 +108,7 @@ It prints a **temporary password once**. Sign in on the Vercel address with it, 
 ## 5. Auto-deploy on every push
 
 - **Vercel:** a push to `main` builds and goes live in **Production**. Pull requests get a **Preview** link. Previews call the same API, which only accepts the addresses in `CORS_ORIGINS`, so treat previews as visual checks.
-- **Render:** `autoDeployTrigger: checksPass` in `render.yaml` deploys `main` only after the GitHub Actions CI run for that commit passes (lint, typecheck, tests, build). A broken push never reaches production. If the new version fails its health check, the previous one keeps serving.
+- **Render:** Auto-Deploy "After CI checks pass" deploys `main` only after the GitHub Actions CI run for that commit passes (lint, typecheck, tests, build). A broken push never reaches production. If the new version fails its health check, the previous one keeps serving.
 
 Day to day:
 
@@ -111,7 +122,7 @@ git push      # Vercel and Render deploy main automatically
 
 - **First visit after a quiet spell is slow** (the API wakes in about 30–60 seconds; sign-in may show "server unavailable" once, then work on retry). To keep it awake during work hours, a free uptime monitor (for example UptimeRobot) can call `https://<api-address>/api/v1/health` every 10 minutes. Render's free plan includes 750 hours a month, which is enough for one service running all the time.
 - While the API sleeps, background jobs pause: notification emails and the hourly due-date scan run when it next wakes.
-- If you outgrow it, change `plan: free` to `starter` in `render.yaml` (about $7/month) for an API that never sleeps. Nothing else changes.
+- If you outgrow it, switch heyjinie-api to the Starter instance type (about $7/month) for an API that never sleeps. Nothing else changes.
 
 ## 7. After the first deploy: checklist
 
