@@ -78,6 +78,33 @@ export class SessionService {
     };
   }
 
+  /**
+   * Same checks as validate(), looked up by session ID. Used for realtime
+   * tickets, which carry the session ID instead of the cookie value.
+   */
+  async validateById(sessionId: string, now = new Date()): Promise<AuthContext | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+    const session = await this.prisma.userSession.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true,
+        userId: true,
+        organizationId: true,
+        expiresAt: true,
+        revokedAt: true,
+        lastSeenAt: true,
+        user: { select: { status: true, deletedAt: true, mustChangePassword: true } },
+      },
+    });
+    if (!session || !isSessionUsable(session, now)) return null;
+    return {
+      userId: session.userId,
+      organizationId: session.organizationId,
+      sessionId: session.id,
+      mustChangePassword: session.user.mustChangePassword,
+    };
+  }
+
   async revoke(sessionId: string, reason: RevokeReason): Promise<void> {
     await this.prisma.userSession.updateMany({
       where: { id: sessionId, revokedAt: null },

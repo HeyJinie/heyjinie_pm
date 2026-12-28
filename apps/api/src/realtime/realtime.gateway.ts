@@ -19,10 +19,19 @@ import { PermissionsService } from '../permissions/permissions.service';
 import type { AuthContext } from '../auth/auth-context';
 import { SessionService } from '../auth/session.service';
 import { PresenceService } from './presence.service';
+import { verifyRealtimeTicket } from './realtime-ticket';
 import { RealtimeService } from './realtime.service';
 
 @WebSocketGateway({
-  cors: { origin: true, credentials: true },
+  // Same allow-list as the REST API. Read per request because this decorator
+  // runs before configuration is loaded; handleConnection checks it again.
+  cors: {
+    origin: (
+      origin: string | undefined,
+      callback: (error: Error | null, allow?: boolean) => void,
+    ) => callback(null, !origin || allowedOrigins().includes(origin)),
+    credentials: true,
+  },
   path: '/socket.io',
 })
 export class RealtimeGateway
@@ -64,9 +73,13 @@ export class RealtimeGateway
   }
 
   async handleConnection(client: Socket): Promise<void> {
-    const cookie = client.handshake.headers.cookie ?? '';
-    const token = readCookie(cookie, this.config.SESSION_COOKIE_NAME);
-    const auth = token ? await this.sessions.validate(token) : null;
+    // Browsers always send Origin; refuse other websites (cross-site WebSocket hijacking).
+    const origin = client.handshake.headers.origin;
+    if (origin && !this.config.CORS_ORIGINS.includes(origin)) {
+      client.disconnect(true);
+      return;
+    }
+    const auth = await this.authenticate(client);
     if (!auth || auth.mustChangePassword) {
       client.disconnect(true);
       return;
@@ -80,6 +93,24 @@ export class RealtimeGateway
       online: true,
       lastSeenAt: null,
     });
+  }
+
+  /**
+   * A ticket from POST /realtime/ticket (web app and API on different
+   * domains, e.g. Vercel + Railway), or the session cookie when both are on
+   * the same site (local development). Either way the session is checked live.
+   */
+  private async authenticate(client: Socket): Promise<AuthContext | null> {
+    const ticket = (client.handshake.auth as { ticket?: unknown } | undefined)?.ticket;
+    if (ticket !== undefined) {
+      const sessionId = verifyRealtimeTicket(ticket, this.config.SESSION_SECRET);
+      return sessionId ? this.sessions.validateById(sessionId) : null;
+    }
+    const token = readCookie(
+      client.handshake.headers.cookie ?? '',
+      this.config.SESSION_COOKIE_NAME,
+    );
+    return token ? this.sessions.validate(token) : null;
   }
 
   handleDisconnect(client: Socket): void {
@@ -147,4 +178,12 @@ function readCookie(header: string, name: string): string | null {
     if (key === name) return decodeURIComponent(rest.join('='));
   }
   return null;
+}
+
+/** CORS_ORIGINS as parsed by config/env.ts (comma-separated, default localhost:3000). */
+function allowedOrigins(): string[] {
+  return (process.env.CORS_ORIGINS ?? 'http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 }

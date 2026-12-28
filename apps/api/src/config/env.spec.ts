@@ -99,3 +99,18 @@ describe('parseEnv: quick login', () => {
     expect(() => parseEnv({ ...base, QUICK_LOGIN_ENABLED: 'yes' })).toThrow(/QUICK_LOGIN_ENABLED/);
   });
 });
+
+/** TDD spec: hosting platforms such as Railway tell the app its port via PORT. */
+describe('parseEnv: port', () => {
+  it('uses PORT when API_PORT is not set', () => {
+    expect(parseEnv({ ...base, PORT: '8080' }).API_PORT).toBe(8080);
+  });
+
+  it('prefers API_PORT when both are set', () => {
+    expect(parseEnv({ ...base, PORT: '8080', API_PORT: '4100' }).API_PORT).toBe(4100);
+  });
+
+  it('defaults to 4000 locally', () => {
+    expect(parseEnv(base).API_PORT).toBe(4000);
+  });
+});

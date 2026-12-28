@@ -28,14 +28,14 @@
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
     "db:reset": "prisma migrate reset",
-    "db:validate": "prisma validate"
+    "db:validate": "prisma validate",
+    "admin:bootstrap": "tsx prisma/bootstrap-admin.ts"
   },
   "devDependencies": {
     "@hey/shared-types": "workspace:*",
     "@types/node": "22.20.8",
     "argon2": "0.45.2",
     "prettier": "3.10.3",
-    "prisma": "6.19.3",
     "tsx": "4.23.16",
     "typescript": "5.9.3"
   },
@@ -44,6 +44,7 @@
     "seed": "tsx prisma/seed/index.ts"
   },
   "dependencies": {
-    "@prisma/client": "6.19.3"
+    "@prisma/client": "6.19.3",
+    "prisma": "6.19.3"
   }
 }

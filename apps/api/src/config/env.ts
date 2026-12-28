@@ -148,7 +148,8 @@ export class EnvValidationError extends Error {
  * the rule, never the value, so secrets do not end up in logs.
  */
 export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
-  const result = envSchema.safeParse(source);
+  // Hosting platforms (Railway, Render, Heroku-style) assign the port via PORT.
+  const result = envSchema.safeParse({ ...source, API_PORT: source.API_PORT ?? source.PORT });
   if (!result.success) {
     throw new EnvValidationError(
       result.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
