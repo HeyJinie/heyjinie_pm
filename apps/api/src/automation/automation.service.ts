@@ -54,7 +54,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (this.config.NODE_ENV === 'test') return;
+    // Serverless functions are short-lived: no worker or hourly timer; jobs run inline.
+    if (this.config.NODE_ENV === 'test' || this.config.SERVERLESS) return;
     try {
       const Redis = (await import('ioredis')).default;
       const connection = new Redis(this.config.REDIS_URL, { maxRetriesPerRequest: null });

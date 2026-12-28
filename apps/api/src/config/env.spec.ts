@@ -114,3 +114,22 @@ describe('parseEnv: port', () => {
     expect(parseEnv(base).API_PORT).toBe(4000);
   });
 });
+
+/** TDD spec: on Vercel the API runs as short-lived functions (no workers or sockets). */
+describe('parseEnv: serverless mode', () => {
+  it('is off by default', () => {
+    expect(parseEnv(base).SERVERLESS).toBe(false);
+  });
+
+  it('turns on when Vercel sets VERCEL', () => {
+    expect(parseEnv({ ...base, VERCEL: '1' }).SERVERLESS).toBe(true);
+  });
+
+  it('can be turned on explicitly', () => {
+    expect(parseEnv({ ...base, SERVERLESS: 'true' }).SERVERLESS).toBe(true);
+  });
+
+  it('lets an explicit SERVERLESS=false win over VERCEL', () => {
+    expect(parseEnv({ ...base, VERCEL: '1', SERVERLESS: 'false' }).SERVERLESS).toBe(false);
+  });
+});

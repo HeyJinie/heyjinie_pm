@@ -17,6 +17,11 @@ export const envSchema = z
     APP_VERSION: z.string().default('dev'),
 
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    /**
+     * Running as serverless functions (Vercel): no background workers, timers or
+     * Socket.IO server; queued work runs inline. Set automatically by VERCEL.
+     */
+    SERVERLESS: booleanString.default(false),
     CORS_ORIGINS: z
       .string()
       .default('http://localhost:3000')
@@ -149,7 +154,11 @@ export class EnvValidationError extends Error {
  */
 export function parseEnv(source: NodeJS.ProcessEnv): AppEnv {
   // Hosting platforms (Railway, Render, Heroku-style) assign the port via PORT.
-  const result = envSchema.safeParse({ ...source, API_PORT: source.API_PORT ?? source.PORT });
+  const result = envSchema.safeParse({
+    ...source,
+    API_PORT: source.API_PORT ?? source.PORT,
+    SERVERLESS: source.SERVERLESS ?? (source.VERCEL ? 'true' : undefined),
+  });
   if (!result.success) {
     throw new EnvValidationError(
       result.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),

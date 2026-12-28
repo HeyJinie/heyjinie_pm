@@ -56,7 +56,7 @@ export class RealtimeGateway
 
   async afterInit(server: Server): Promise<void> {
     this.realtime.attach(server);
-    if (this.config.NODE_ENV === 'test') return;
+    if (this.config.NODE_ENV === 'test' || this.config.SERVERLESS) return;
     try {
       this.pub = new Redis(this.config.REDIS_URL, { maxRetriesPerRequest: null });
       this.sub = this.pub.duplicate();

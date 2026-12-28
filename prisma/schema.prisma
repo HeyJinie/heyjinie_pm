@@ -6,7 +6,9 @@
 // - Durations are integer minutes. Soft delete via deleted_at where recovery is needed.
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // rhel-openssl-3.0.x is the Linux runtime of Vercel functions.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
