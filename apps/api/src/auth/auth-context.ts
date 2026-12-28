@@ -10,6 +10,7 @@ export interface AuthContext {
   userId: string;
   organizationId: string;
   sessionId: string;
+  mustChangePassword: boolean;
 }
 
 export type AuthenticatedRequest = Request & { id?: unknown; auth?: AuthContext };

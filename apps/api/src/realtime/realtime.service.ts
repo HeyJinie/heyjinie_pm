@@ -20,4 +20,8 @@ export class RealtimeService {
   emitToChannel(channelId: string, event: string, payload: unknown): void {
     this.server?.to(`channel:${channelId}`).emit(event, payload);
   }
+
+  emitToOrganization(organizationId: string, event: string, payload: unknown): void {
+    this.server?.to(`org:${organizationId}`).emit(event, payload);
+  }
 }

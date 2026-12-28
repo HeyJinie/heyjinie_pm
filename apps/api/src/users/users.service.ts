@@ -3,12 +3,14 @@ import type { Prisma } from '@prisma/client';
 import {
   DEFAULT_ROLE,
   SUPER_ADMIN_ROLE,
+  type CreatedAccount,
   type PermissionKey,
   type UserDetail,
   type UserListItem,
 } from '@hey/shared-types';
 import {
   toSkipTake,
+  type CreateAccountInput,
   type InviteUserInput,
   type ListUsersQuery,
   type UpdateUserInput,
@@ -16,7 +18,9 @@ import {
 } from '@hey/shared-validation';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth-context';
+import { PasswordService } from '../auth/password.service';
 import { SessionService } from '../auth/session.service';
+import { generateTemporaryPassword } from '../auth/temporary-password';
 import { generateToken } from '../auth/tokens';
 import { AppException } from '../common/http/app-exception';
 import { Paginated } from '../common/http/paginated';
@@ -38,6 +42,7 @@ export class UsersService {
     private readonly refs: OrgRefsService,
     private readonly permissions: PermissionsService,
     private readonly sessions: SessionService,
+    private readonly passwords: PasswordService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -199,6 +204,112 @@ export class UsersService {
       });
     }
     return this.detail(auth, userId);
+  }
+
+  /**
+   * Creates an active account with a temporary password the admin can share.
+   * The member must change that password on first sign-in.
+   */
+  async createAccount(
+    auth: AuthContext,
+    input: CreateAccountInput,
+    actorPermissions: Set<PermissionKey>,
+    meta: RequestMeta,
+  ): Promise<CreatedAccount> {
+    const existing = await this.prisma.user.findUnique({
+      where: { organizationId_email: { organizationId: auth.organizationId, email: input.email } },
+      select: { id: true },
+    });
+    if (existing) {
+      throw AppException.conflict('An employee with this email already exists.', [
+        { path: 'email', message: 'Already registered' },
+      ]);
+    }
+    if (input.departmentId)
+      await this.refs.department(auth.organizationId, input.departmentId, 'departmentId');
+
+    const roles = await this.resolveInviteRoles(auth, input.roleIds);
+    this.permissions.assertCanGrant(
+      actorPermissions,
+      roles.flatMap((r) => r.permissions.map((p) => p.permission.key as PermissionKey)),
+    );
+
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.user.create({
+        data: {
+          organizationId: auth.organizationId,
+          email: input.email,
+          name: input.name,
+          designation: input.designation ?? null,
+          departmentId: input.departmentId ?? null,
+          status: 'ACTIVE',
+          passwordHash,
+          mustChangePassword: true,
+        },
+      });
+      await tx.userRole.createMany({
+        data: roles.map((role) => ({
+          organizationId: auth.organizationId,
+          userId: saved.id,
+          roleId: role.id,
+          assignedById: auth.userId,
+        })),
+        skipDuplicates: true,
+      });
+      await this.audit.record(
+        {
+          organizationId: auth.organizationId,
+          actorUserId: auth.userId,
+          action: 'user.created',
+          resourceType: 'user',
+          resourceId: saved.id,
+          meta,
+          metadata: { roles: roles.map((r) => r.key) },
+        },
+        tx,
+      );
+      return saved;
+    });
+
+    return { user: await this.detail(auth, user.id), temporaryPassword };
+  }
+
+  /** Issues a new temporary password and signs the employee out everywhere. */
+  async issueTemporaryPassword(
+    auth: AuthContext,
+    userId: string,
+    meta: RequestMeta,
+  ): Promise<{ temporaryPassword: string }> {
+    if (userId === auth.userId) {
+      throw AppException.conflict('You cannot issue a temporary password for your own account.');
+    }
+    const user = await this.findInOrg(auth, userId);
+    if (user.status === 'DEACTIVATED') {
+      throw AppException.conflict('Reactivate the employee before issuing a new password.');
+    }
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: true, status: 'ACTIVE' },
+      });
+      await this.sessions.revokeAllForUser(userId, 'admin', tx);
+      await this.audit.record(
+        {
+          organizationId: auth.organizationId,
+          actorUserId: auth.userId,
+          action: 'user.temporary_password.issued',
+          resourceType: 'user',
+          resourceId: userId,
+          meta,
+        },
+        tx,
+      );
+    });
+    return { temporaryPassword };
   }
 
   /**

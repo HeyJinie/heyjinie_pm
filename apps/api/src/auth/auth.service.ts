@@ -6,8 +6,10 @@ import {
   type QuickLoginUser,
 } from '@hey/shared-types';
 import { PermissionsService } from '../permissions/permissions.service';
+import { TwoFactorService } from './two-factor.service';
 import type {
   AcceptInvitationInput,
+  ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
   QuickLoginInput,
@@ -37,12 +39,19 @@ const authUserSelect = {
   email: true,
   avatarUrl: true,
   timezone: true,
+  totpEnabledAt: true,
+  mustChangePassword: true,
   organization: { select: { id: true, name: true, slug: true, timezone: true } },
 } as const;
 
 export interface IssuedSession {
   user: AuthUser;
   session: { token: string; sessionId: string; expiresAt: Date };
+}
+
+/** Password accepted but 2FA is on: no session until the second step (P1-10). */
+export interface TwoFactorChallengeIssued {
+  challenge: { challengeToken: string; expiresAt: Date };
 }
 
 @Injectable()
@@ -55,10 +64,14 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly permissions: PermissionsService,
+    private readonly twoFactor: TwoFactorService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async login(input: LoginInput, meta: RequestMeta): Promise<IssuedSession> {
+  async login(
+    input: LoginInput,
+    meta: RequestMeta,
+  ): Promise<IssuedSession | TwoFactorChallengeIssued> {
     const retryAfter = await this.attempts.retryAfterMs(input.email);
     if (retryAfter > 0) {
       const minutes = Math.max(1, Math.ceil(retryAfter / 60_000));
@@ -75,7 +88,13 @@ export class AuthService {
         deletedAt: null,
         ...(input.organizationSlug ? { organization: { slug: input.organizationSlug } } : {}),
       },
-      select: { id: true, organizationId: true, status: true, passwordHash: true },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        passwordHash: true,
+        totpEnabledAt: true,
+      },
       take: 2,
     });
     // One email in several organizations needs an explicit organization (SaaS-ready, ADR 003).
@@ -101,6 +120,20 @@ export class AuthService {
     }
 
     await this.attempts.reset(input.email);
+
+    // 2FA on: the password step is done, but no session yet (P1-10).
+    if (user.totpEnabledAt) {
+      const challenge = await this.twoFactor.createChallenge(user);
+      await this.audit.recordSafely({
+        organizationId: user.organizationId,
+        actorUserId: user.id,
+        action: 'auth.2fa.challenge_issued',
+        resourceType: 'user',
+        resourceId: user.id,
+        meta,
+      });
+      return { challenge };
+    }
 
     const session = await this.prisma.$transaction(async (tx) => {
       const issued = await this.sessions.create(
@@ -131,11 +164,14 @@ export class AuthService {
     return { user: await this.me(user.id), session };
   }
 
-  /** Local testing aid. Hidden in production. */
+  /**
+   * Local testing aid: active accounts of the quick-login organization.
+   * 404 unless QUICK_LOGIN_ENABLED=true (never possible in production).
+   */
   async listQuickLoginUsers(): Promise<QuickLoginUser[]> {
-    this.assertQuickLoginEnabled();
+    const organizationSlug = this.quickLoginOrganization();
     const users = await this.prisma.user.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, status: 'ACTIVE', organization: { slug: organizationSlug } },
       orderBy: [{ name: 'asc' }, { email: 'asc' }],
       select: {
         id: true,
@@ -154,11 +190,19 @@ export class AuthService {
     }));
   }
 
-  /** Signs in an active user without a password. Local testing only. */
+  /**
+   * Signs in an active user of the quick-login organization without a
+   * password. Local testing only; everyone else gets the generic 401.
+   */
   async quickLogin(input: QuickLoginInput, meta: RequestMeta): Promise<IssuedSession> {
-    this.assertQuickLoginEnabled();
+    const organizationSlug = this.quickLoginOrganization();
     const user = await this.prisma.user.findFirst({
-      where: { email: input.email, deletedAt: null, status: 'ACTIVE' },
+      where: {
+        email: input.email,
+        deletedAt: null,
+        status: 'ACTIVE',
+        organization: { slug: organizationSlug },
+      },
       select: { id: true, organizationId: true },
     });
     if (!user) throw AppException.unauthenticated('That account cannot sign in.');
@@ -212,7 +256,50 @@ export class AuthService {
       userId,
       organizationId: user.organization.id,
     });
-    return { ...user, permissions: PERMISSION_KEYS.filter((key) => permissions.has(key)) };
+    // Expose only whether 2FA is on, never the TOTP fields themselves.
+    const { totpEnabledAt, mustChangePassword, ...profile } = user;
+    return {
+      ...profile,
+      permissions: PERMISSION_KEYS.filter((key) => permissions.has(key)),
+      twoFactorEnabled: totpEnabledAt !== null,
+      mustChangePassword,
+    };
+  }
+
+  async changePassword(
+    auth: AuthContext,
+    input: ChangePasswordInput,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: { id: true, organizationId: true, passwordHash: true, status: true },
+    });
+    if (!user || user.status !== 'ACTIVE') throw AppException.unauthenticated();
+    const currentOk = await this.passwords.verify(user.passwordHash, input.currentPassword);
+    if (!currentOk) {
+      throw AppException.validation([
+        { path: 'currentPassword', message: 'The current password is incorrect' },
+      ]);
+    }
+    const passwordHash = await this.passwords.hash(input.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash, mustChangePassword: false },
+      });
+      await this.audit.record(
+        {
+          organizationId: user.organizationId,
+          actorUserId: user.id,
+          action: 'auth.password.changed',
+          resourceType: 'user',
+          resourceId: user.id,
+          meta,
+        },
+        tx,
+      );
+    });
   }
 
   /**
@@ -386,9 +473,15 @@ export class AuthService {
     return { user: await this.me(invitation.userId), session };
   }
 
-  private assertQuickLoginEnabled() {
-    if (this.config.NODE_ENV === 'production') {
+  /**
+   * The organization quick login is limited to, or 404 when quick login is
+   * off. The production check repeats the startup rule as a second guard.
+   */
+  private quickLoginOrganization(): string {
+    const { QUICK_LOGIN_ENABLED, QUICK_LOGIN_ORGANIZATION, NODE_ENV } = this.config;
+    if (!QUICK_LOGIN_ENABLED || !QUICK_LOGIN_ORGANIZATION || NODE_ENV === 'production') {
       throw AppException.notFound();
     }
+    return QUICK_LOGIN_ORGANIZATION;
   }
 }

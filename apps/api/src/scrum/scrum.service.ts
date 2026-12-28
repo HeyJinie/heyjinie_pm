@@ -229,6 +229,7 @@ export class ScrumService {
       labels,
       assignees: [...assigneeMap.values()],
       permissions: [...access.permissions],
+      transitions,
     };
   }
 

@@ -17,10 +17,12 @@ import type { PermissionKey } from '@hey/shared-types';
 import {
   createChatChannelSchema,
   createChatMessageSchema,
+  openDirectChatSchema,
   searchChatQuerySchema,
   updateChatMessageSchema,
   type CreateChatChannelInput,
   type CreateChatMessageInput,
+  type OpenDirectChatInput,
   type SearchChatQuery,
   type UpdateChatMessageInput,
 } from '@hey/shared-validation';
@@ -38,6 +40,19 @@ export class ChatController {
   @Get('channels')
   list(@CurrentAuth() auth: AuthContext, @CurrentPermissions() permissions: Set<PermissionKey>) {
     return this.chat.listChannels(auth, permissions);
+  }
+
+  @Get('contacts')
+  contacts(@CurrentAuth() auth: AuthContext) {
+    return this.chat.listContacts(auth);
+  }
+
+  @Post('dm')
+  openDirect(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(openDirectChatSchema)) body: OpenDirectChatInput,
+  ) {
+    return this.chat.openDirectChat(auth, body);
   }
 
   @Post('channels')

@@ -104,7 +104,7 @@ export function PeopleTable({
               description={
                 q || departmentId || status
                   ? 'Try a different search or filter.'
-                  : 'Invite your first colleague to get started.'
+                  : 'Create an account for your first colleague to get started.'
               }
             />
           ) : (

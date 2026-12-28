@@ -25,6 +25,16 @@ export interface AuthUser {
    * re-checks every request; never treat this list as authorization.
    */
   permissions: PermissionKey[];
+  /** Whether optional TOTP two-factor sign-in is on for this user (P1-10). */
+  twoFactorEnabled: boolean;
+  /** True when an admin issued a temporary password and the user must change it. */
+  mustChangePassword: boolean;
+}
+
+/** POST /users: admin-created account. The temporary password is shown once. */
+export interface CreatedAccount {
+  user: import('./people').UserDetail;
+  temporaryPassword: string;
 }
 
 /** Local testing only. Returned by GET /auth/quick-login-users outside production. */
@@ -44,4 +54,20 @@ export interface SessionSummary {
   createdAt: string;
   lastSeenAt: string;
   expiresAt: string;
+}
+
+/** POST /auth/login: a session, or a second step when 2FA is on. */
+export type LoginResponse =
+  { user: AuthUser } | { twoFactorRequired: true; challengeToken: string; expiresAt: string };
+
+export interface TwoFactorSetup {
+  /** Base32 secret for manual entry in an authenticator app. */
+  secret: string;
+  /** otpauth:// URL to show as a QR code. */
+  otpauthUrl: string;
+}
+
+export interface RecoveryCodes {
+  /** Shown once. Each works one time. */
+  recoveryCodes: string[];
 }

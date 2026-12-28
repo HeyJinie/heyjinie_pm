@@ -12,6 +12,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
 
   if (session.status === 'anonymous') redirect('/login');
+  if (session.status === 'authenticated' && session.user.mustChangePassword) {
+    redirect('/change-password');
+  }
   if (session.status === 'unavailable') {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">

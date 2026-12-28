@@ -39,6 +39,17 @@ export class AuthGuard implements CanActivate {
     }
 
     req.auth = auth;
+    if (auth.mustChangePassword && !allowsPasswordChange(req.method, req.path)) {
+      throw AppException.forbidden('Change your password before continuing.');
+    }
     return true;
   }
+}
+
+function allowsPasswordChange(method: string, path: string): boolean {
+  const route = path.replace(/\/+$/, '');
+  if (method === 'GET' && route.endsWith('/auth/me')) return true;
+  if (method === 'POST' && route.endsWith('/auth/logout')) return true;
+  if (method === 'POST' && route.endsWith('/auth/change-password')) return true;
+  return false;
 }

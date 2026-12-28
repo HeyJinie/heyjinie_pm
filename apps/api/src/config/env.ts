@@ -33,6 +33,19 @@ export const envSchema = z
     SWAGGER_ENABLED: booleanString.optional(),
     /** Per-IP rate limits. Only test suites may turn this off. */
     RATE_LIMIT_ENABLED: booleanString.default(true),
+    /**
+     * Password-less sign-in from the login screen, for local testing only.
+     * Off unless explicitly enabled; never allowed in production; limited to
+     * the organization named by QUICK_LOGIN_ORGANIZATION (its slug).
+     */
+    QUICK_LOGIN_ENABLED: booleanString.default(false),
+    // Blank (as in .env.example) means "not set".
+    QUICK_LOGIN_ORGANIZATION: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .transform((value) => value || undefined),
 
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
     SESSION_COOKIE_NAME: z
@@ -72,7 +85,21 @@ export const envSchema = z
     AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(10_000).default(50),
   })
   .superRefine((env, ctx) => {
+    if (env.QUICK_LOGIN_ENABLED && !env.QUICK_LOGIN_ORGANIZATION) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['QUICK_LOGIN_ORGANIZATION'],
+        message: 'Set the organization slug when QUICK_LOGIN_ENABLED=true',
+      });
+    }
     if (env.NODE_ENV !== 'production') return;
+    if (env.QUICK_LOGIN_ENABLED) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['QUICK_LOGIN_ENABLED'],
+        message: 'Quick login (password-less sign-in) cannot be enabled in production',
+      });
+    }
     if (env.SESSION_SECRET === PLACEHOLDER_SECRET) {
       ctx.addIssue({
         code: 'custom',

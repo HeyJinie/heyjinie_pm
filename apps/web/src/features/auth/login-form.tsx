@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { AuthUser, QuickLoginUser } from '@hey/shared-types';
+import type { AuthUser, LoginResponse, QuickLoginUser } from '@hey/shared-types';
 import { loginSchema } from '@hey/shared-validation';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
+import { TwoFactorStep } from './two-factor-step';
 import { useApiFormErrors } from './use-api-form';
 
 type LoginValues = z.input<typeof loginSchema>;
@@ -34,6 +35,8 @@ export function LoginForm({ next, notice }: { next: string; notice?: string }) {
   ]);
   const [quickUsers, setQuickUsers] = useState<QuickLoginUser[]>([]);
   const [quickEmail, setQuickEmail] = useState<string | null>(null);
+  // Set when the password was right but two-step sign-in is on (P1-10).
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
@@ -42,16 +45,20 @@ export function LoginForm({ next, notice }: { next: string; notice?: string }) {
       .catch(() => setQuickUsers([]));
   }, []);
 
-  const finishLogin = () => {
-    router.replace(next);
+  const finishLogin = (user: AuthUser) => {
+    router.replace(user.mustChangePassword ? '/change-password' : next);
     router.refresh();
   };
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await apiRequest<{ user: AuthUser }>('/auth/login', { method: 'POST', body: values });
-      finishLogin();
+      const res = await apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: values });
+      if ('twoFactorRequired' in res.data) {
+        setChallengeToken(res.data.challengeToken);
+        return;
+      }
+      finishLogin(res.data.user);
     } catch (error) {
       handleApiError(error);
     }
@@ -61,15 +68,25 @@ export function LoginForm({ next, notice }: { next: string; notice?: string }) {
     setFormError(null);
     setQuickEmail(email);
     try {
-      await apiRequest<{ user: AuthUser }>('/auth/quick-login', {
+      const res = await apiRequest<{ user: AuthUser }>('/auth/quick-login', {
         method: 'POST',
         body: { email },
       });
-      finishLogin();
+      finishLogin(res.data.user);
     } catch (error) {
       handleApiError(error);
       setQuickEmail(null);
     }
+  }
+
+  if (challengeToken) {
+    return (
+      <TwoFactorStep
+        challengeToken={challengeToken}
+        onSignedIn={finishLogin}
+        onCancel={() => setChallengeToken(null)}
+      />
+    );
   }
 
   return (

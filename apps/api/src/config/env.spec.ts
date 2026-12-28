@@ -48,3 +48,54 @@ describe('parseEnv', () => {
     expect(env.SWAGGER_ENABLED).toBe(false);
   });
 });
+
+/**
+ * TDD spec for the quick-login change (written before the implementation).
+ * Quick login signs people in without a password, so it must be explicitly
+ * switched on, tied to one organization, and impossible in production.
+ */
+describe('parseEnv: quick login', () => {
+  const prod = { ...base, NODE_ENV: 'production', COOKIE_SECURE: 'true' };
+
+  it('is off by default, in every environment', () => {
+    expect(parseEnv(base).QUICK_LOGIN_ENABLED).toBe(false);
+    expect(parseEnv({ ...base, NODE_ENV: 'test' }).QUICK_LOGIN_ENABLED).toBe(false);
+    expect(parseEnv(prod).QUICK_LOGIN_ENABLED).toBe(false);
+  });
+
+  it('turns on only with an explicit flag and an organization slug', () => {
+    const env = parseEnv({
+      ...base,
+      QUICK_LOGIN_ENABLED: 'true',
+      QUICK_LOGIN_ORGANIZATION: 'internal-company',
+    });
+    expect(env.QUICK_LOGIN_ENABLED).toBe(true);
+    expect(env.QUICK_LOGIN_ORGANIZATION).toBe('internal-company');
+  });
+
+  it('requires an organization when switched on', () => {
+    expect(() => parseEnv({ ...base, QUICK_LOGIN_ENABLED: 'true' })).toThrow(
+      /QUICK_LOGIN_ORGANIZATION/,
+    );
+  });
+
+  it('refuses to start in production with quick login on', () => {
+    expect(() =>
+      parseEnv({
+        ...prod,
+        QUICK_LOGIN_ENABLED: 'true',
+        QUICK_LOGIN_ORGANIZATION: 'internal-company',
+      }),
+    ).toThrow(/QUICK_LOGIN_ENABLED/);
+  });
+
+  it('accepts .env.example as copied: off, with a blank organization', () => {
+    const env = parseEnv({ ...base, QUICK_LOGIN_ENABLED: 'false', QUICK_LOGIN_ORGANIZATION: '' });
+    expect(env.QUICK_LOGIN_ENABLED).toBe(false);
+    expect(env.QUICK_LOGIN_ORGANIZATION).toBeUndefined();
+  });
+
+  it('rejects values other than true/false', () => {
+    expect(() => parseEnv({ ...base, QUICK_LOGIN_ENABLED: 'yes' })).toThrow(/QUICK_LOGIN_ENABLED/);
+  });
+});

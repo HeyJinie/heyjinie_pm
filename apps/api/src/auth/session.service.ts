@@ -58,7 +58,7 @@ export class SessionService {
         expiresAt: true,
         revokedAt: true,
         lastSeenAt: true,
-        user: { select: { status: true, deletedAt: true } },
+        user: { select: { status: true, deletedAt: true, mustChangePassword: true } },
       },
     });
     if (!session || !isSessionUsable(session, now)) return null;
@@ -74,6 +74,7 @@ export class SessionService {
       userId: session.userId,
       organizationId: session.organizationId,
       sessionId: session.id,
+      mustChangePassword: session.user.mustChangePassword,
     };
   }
 

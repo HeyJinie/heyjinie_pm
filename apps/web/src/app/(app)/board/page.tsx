@@ -7,10 +7,7 @@ export const metadata: Metadata = { title: 'Board' };
 export default function BoardPage() {
   return (
     <>
-      <PageHeader
-        title="Board"
-        description="Move tickets across workflow columns. Drag a card, or use Move to on the card."
-      />
+      <PageHeader title="Board" description="To Do, In Progress and Done." />
       <BoardHome />
     </>
   );

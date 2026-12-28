@@ -47,6 +47,7 @@ export interface BoardDetail {
   labels: LabelItem[];
   assignees: UserRef[];
   permissions: string[];
+  transitions: WorkflowTransitionItem[];
 }
 
 export interface BacklogProjectSummary {

@@ -57,6 +57,10 @@ export const inviteUserSchema = z.object({
 });
 export type InviteUserInput = z.output<typeof inviteUserSchema>;
 
+/** Admin creates an account and shares a temporary password. Same fields as invite. */
+export const createAccountSchema = inviteUserSchema;
+export type CreateAccountInput = InviteUserInput;
+
 export const updateUserSchema = z
   .object({
     name: z.string().trim().min(1).max(200).optional(),

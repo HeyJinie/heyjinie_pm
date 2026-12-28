@@ -15,10 +15,10 @@ Date: 23 December 2026. Scope: local first-release build.
 
 ## Residual risks
 
-- Optional TOTP (P1-10) is not implemented.
+- Optional two-step sign-in (TOTP, P1-10) is available. It is not enforced; each person turns it on from My profile.
 - Production TLS, WAF and secret rotation belong to the hosting environment.
-- Local GitHub install is allowed outside production when App credentials are missing. Production must use the App install flow.
-- Quick login is disabled when `NODE_ENV=production`.
+- Manual GitHub install is a local-testing shortcut and is always refused in production; an installation linked to another organization returns 409.
+- Quick login is off unless `QUICK_LOGIN_ENABLED=true`, is limited to one organization (`QUICK_LOGIN_ORGANIZATION`), and cannot be enabled in production (startup fails).
 - Load and restore drills on this machine cover the local Compose stack only.
 
 ## Checks performed

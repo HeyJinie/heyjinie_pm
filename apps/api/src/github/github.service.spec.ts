@@ -4,7 +4,12 @@ import type { AppConfig } from '../config/config.module';
 import type { PrismaService } from '../prisma/prisma.service';
 import { GithubService } from './github.service';
 
-const auth: AuthContext = { userId: 'u1', organizationId: 'org-a', sessionId: 's1' };
+const auth: AuthContext = {
+  userId: 'u1',
+  organizationId: 'org-a',
+  sessionId: 's1',
+  mustChangePassword: false,
+};
 const admin = new Set<PermissionKey>(['integrations.manage']);
 const input = { installationId: 'inst-1', accountLogin: 'acme', repositories: [] };
 

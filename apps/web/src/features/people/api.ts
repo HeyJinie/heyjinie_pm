@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import type {
+  CreatedAccount,
   DepartmentItem,
   OrganizationSettings,
   PaginationMeta,
@@ -153,6 +154,24 @@ export const useInviteUser = () =>
     () => [peopleKeys.allUsers, peopleKeys.roles],
   );
 
+export const useCreateAccount = () =>
+  useWrite(
+    (input: {
+      email: string;
+      name: string;
+      designation?: string;
+      departmentId?: string | null;
+      roleIds?: string[];
+    }) => send<CreatedAccount>('/users', 'POST', input),
+    () => [peopleKeys.allUsers, peopleKeys.roles],
+  );
+
+export const useIssueTemporaryPassword = (id: string) =>
+  useWrite(
+    () => send<{ temporaryPassword: string }>(`/users/${id}/temporary-password`, 'POST'),
+    () => [peopleKeys.user(id), peopleKeys.allUsers],
+  );
+
 export const useUpdateUser = (id: string) =>
   useWrite(
     (input: Record<string, unknown>) => send<UserDetail>(`/users/${id}`, 'PATCH', input),
@@ -164,6 +183,13 @@ export const useSetUserStatus = (id: string) =>
     (status: 'ACTIVE' | 'DEACTIVATED') =>
       send<UserDetail>(`/users/${id}/status`, 'PATCH', { status }),
     () => [peopleKeys.allUsers, peopleKeys.roles],
+  );
+
+/** Admin: turn off an employee's two-step sign-in (lost phone). */
+export const useResetTwoFactor = (id: string) =>
+  useWrite(
+    () => send<{ twoFactorEnabled: false }>(`/users/${id}/2fa/reset`, 'POST'),
+    () => [peopleKeys.user(id)],
   );
 
 export const useRevokeUserSessions = (id: string) =>

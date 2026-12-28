@@ -50,6 +50,11 @@ export const updateNotificationPreferenceSchema = z.object({
 });
 export type UpdateNotificationPreferenceInput = z.output<typeof updateNotificationPreferenceSchema>;
 
+export const openDirectChatSchema = z.object({
+  userId: uuidSchema,
+});
+export type OpenDirectChatInput = z.output<typeof openDirectChatSchema>;
+
 export const createChatChannelSchema = z.object({
   type: z.enum(CHAT_CHANNEL_TYPES),
   name: z.string().trim().min(1).max(120),

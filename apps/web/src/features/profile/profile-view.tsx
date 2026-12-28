@@ -27,6 +27,7 @@ import {
   useUpdateMyProfile,
   useUploadAvatar,
 } from './api';
+import { TwoFactorCard } from './two-factor-card';
 
 export function ProfileView() {
   const profile = useMyProfile();
@@ -40,6 +41,7 @@ export function ProfileView() {
           </div>
           <div className="space-y-4">
             <OrganizationCard me={me} />
+            <TwoFactorCard />
             <DevicesCard />
           </div>
         </div>

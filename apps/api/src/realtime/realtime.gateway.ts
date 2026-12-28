@@ -3,6 +3,7 @@ import {
   ConnectedSocket,
   MessageBody,
   OnGatewayConnection,
+  OnGatewayDisconnect,
   OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
@@ -15,14 +16,18 @@ import { APP_CONFIG, type AppConfig } from '../config/config.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { PermissionsService } from '../permissions/permissions.service';
+import type { AuthContext } from '../auth/auth-context';
 import { SessionService } from '../auth/session.service';
+import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
 
 @WebSocketGateway({
   cors: { origin: true, credentials: true },
   path: '/socket.io',
 })
-export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnModuleDestroy {
+export class RealtimeGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
+{
   private readonly logger = new Logger(RealtimeGateway.name);
   private pub: Redis | null = null;
   private sub: Redis | null = null;
@@ -36,6 +41,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
     private readonly projects: ProjectAccessService,
     private readonly permissions: PermissionsService,
     private readonly realtime: RealtimeService,
+    private readonly presence: PresenceService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -61,12 +67,33 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
     const cookie = client.handshake.headers.cookie ?? '';
     const token = readCookie(cookie, this.config.SESSION_COOKIE_NAME);
     const auth = token ? await this.sessions.validate(token) : null;
-    if (!auth) {
+    if (!auth || auth.mustChangePassword) {
       client.disconnect(true);
       return;
     }
-    (client.data as { auth?: typeof auth }).auth = auth;
+    (client.data as { auth?: AuthContext }).auth = auth;
     await client.join(`user:${auth.userId}`);
+    await client.join(`org:${auth.organizationId}`);
+    this.presence.connect(auth.userId, client.id);
+    this.realtime.emitToOrganization(auth.organizationId, 'presence', {
+      userId: auth.userId,
+      online: true,
+      lastSeenAt: null,
+    });
+  }
+
+  handleDisconnect(client: Socket): void {
+    const auth = (client.data as { auth?: AuthContext }).auth;
+    if (!auth) return;
+    const at = new Date();
+    this.presence.disconnect(auth.userId, client.id, at);
+    if (!this.presence.isOnline(auth.userId)) {
+      this.realtime.emitToOrganization(auth.organizationId, 'presence', {
+        userId: auth.userId,
+        online: false,
+        lastSeenAt: at.toISOString(),
+      });
+    }
   }
 
   @SubscribeMessage('joinProject')
@@ -74,9 +101,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { projectId?: string },
   ): Promise<{ ok: boolean }> {
-    const auth = (
-      client.data as { auth?: { userId: string; organizationId: string; sessionId: string } }
-    ).auth;
+    const auth = (client.data as { auth?: AuthContext }).auth;
     if (!auth || !body?.projectId) return { ok: false };
     const orgPermissions = await this.permissions.forUser(auth);
     try {
@@ -93,7 +118,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { channelId?: string },
   ): Promise<{ ok: boolean }> {
-    const auth = (client.data as { auth?: { userId: string; organizationId: string } }).auth;
+    const auth = (client.data as { auth?: AuthContext }).auth;
     if (!auth || !body?.channelId) return { ok: false };
     const member = await this.prisma.chatChannelMember.findFirst({
       where: {

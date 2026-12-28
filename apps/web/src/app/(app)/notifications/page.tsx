@@ -7,7 +7,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { apiRequest } from '@/lib/api-client';
 
-const EVENTS = ['ticket.assigned', 'ticket.transitioned', 'ticket.commented', 'ticket.created'];
+const EVENTS = [
+  'ticket.assigned',
+  'ticket.transitioned',
+  'ticket.commented',
+  'ticket.created',
+  'chat.message',
+];
 
 export default function NotificationsPage() {
   const client = useQueryClient();
@@ -35,7 +41,7 @@ export default function NotificationsPage() {
     <>
       <PageHeader
         title="Notifications"
-        description="Choose in-app and email delivery for ticket events."
+        description="Choose in-app and email delivery for ticket and chat events."
       />
       <Card>
         <CardHeader>

@@ -26,6 +26,7 @@ export const userDetailSelect = {
   workDayEnd: true,
   skills: true,
   createdAt: true,
+  totpEnabledAt: true,
   teamMemberships: {
     select: { teamRole: true, team: { select: { id: true, name: true } } },
     orderBy: { team: { name: 'asc' } },
@@ -63,5 +64,6 @@ export function toUserDetail(row: DetailRow): UserDetail {
     skills: row.skills,
     teams: row.teamMemberships.map((m) => ({ ...m.team, teamRole: m.teamRole })),
     createdAt: row.createdAt.toISOString(),
+    twoFactorEnabled: row.totpEnabledAt !== null,
   };
 }

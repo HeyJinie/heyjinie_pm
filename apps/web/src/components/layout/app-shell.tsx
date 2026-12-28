@@ -8,7 +8,9 @@ import { findNavItem } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { SidebarNav } from './sidebar-nav';
 import { UserMenu } from './user-menu';
+import { ChatPopupHost } from '@/features/chat/chat-popup';
 import { NotificationBell } from '@/features/notifications/notification-bell';
+import { PresenceSocket } from '@/features/realtime/presence-socket';
 import { CurrentUserProvider } from '@/lib/current-user';
 import type { AuthUser } from '@hey/shared-types';
 
@@ -40,6 +42,8 @@ export function AppShell({ user, children }: { user: AuthUser; children: ReactNo
 
   return (
     <CurrentUserProvider user={user}>
+      <PresenceSocket />
+      <ChatPopupHost />
       <div className="flex min-h-dvh">
         <a
           href="#main"

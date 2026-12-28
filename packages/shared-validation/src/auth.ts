@@ -42,9 +42,47 @@ export const resetPasswordSchema = z.object({
 });
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your current password').max(PASSWORD_MAX_LENGTH),
+    newPassword: passwordSchema,
+  })
+  .refine((value) => value.currentPassword !== value.newPassword, {
+    path: ['newPassword'],
+    message: 'Choose a password that is different from the current one',
+  });
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
 export const acceptInvitationSchema = z.object({
   token: emailTokenSchema,
   name: z.string().trim().min(1, 'Enter your name').max(200).optional(),
   password: passwordSchema,
 });
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+
+// ----- Two-factor sign-in (P1-10) -----
+
+/** A 6-digit authenticator code, or a recovery code like "abcde-fghij". */
+export const twoFactorCodeSchema = z
+  .string()
+  .trim()
+  .min(6, 'Enter the 6-digit code')
+  .max(20, 'That code is too long');
+
+export const enableTwoFactorSchema = z.object({ code: twoFactorCodeSchema });
+export type EnableTwoFactorInput = z.infer<typeof enableTwoFactorSchema>;
+
+export const verifyTwoFactorSchema = z.object({
+  challengeToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/, 'Sign in again'),
+  code: twoFactorCodeSchema,
+});
+export type VerifyTwoFactorInput = z.infer<typeof verifyTwoFactorSchema>;
+
+export const disableTwoFactorSchema = z.object({
+  password: z.string().min(1, 'Enter your password').max(PASSWORD_MAX_LENGTH),
+  code: twoFactorCodeSchema,
+});
+export type DisableTwoFactorInput = z.infer<typeof disableTwoFactorSchema>;
+
+export const regenerateRecoveryCodesSchema = z.object({ code: twoFactorCodeSchema });
+export type RegenerateRecoveryCodesInput = z.infer<typeof regenerateRecoveryCodesSchema>;

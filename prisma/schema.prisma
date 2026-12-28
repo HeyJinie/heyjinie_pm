@@ -164,6 +164,8 @@ model Organization {
   passwordResetTokens     PasswordResetToken[]
   notificationPreferences UserNotificationPreference[]
   auditLogs               AuditLog[]
+  recoveryCodes           UserRecoveryCode[]
+  twoFactorChallenges     TwoFactorChallenge[]
   projects                Project[]
   projectMembers          ProjectMember[]
   projectTeams            ProjectTeam[]
@@ -217,32 +219,41 @@ model Organization {
 }
 
 model User {
-  id             String          @id @default(uuid()) @db.Uuid
-  organizationId String          @map("organization_id") @db.Uuid
-  name           String          @db.VarChar(200)
+  id                String          @id @default(uuid()) @db.Uuid
+  organizationId    String          @map("organization_id") @db.Uuid
+  name              String          @db.VarChar(200)
   /// Stored lower-cased. Unique per organization.
-  email          String          @db.VarChar(254)
+  email             String          @db.VarChar(254)
   /// Argon2id hash. Null until an invited user sets a password.
-  passwordHash   String?         @map("password_hash")
-  avatarUrl      String?         @map("avatar_url")
+  passwordHash      String?         @map("password_hash")
+  /// True after an admin issues a temporary password; the user must change it.
+  mustChangePassword Boolean        @default(false) @map("must_change_password")
+  avatarUrl         String?         @map("avatar_url")
   /// Uploaded profile photo (P1-09). avatarUrl then points at GET /users/:id/avatar.
-  avatarFileId   String?         @map("avatar_file_id") @db.Uuid
-  status         UserStatus      @default(INVITED)
-  timezone       String          @default("Asia/Karachi") @db.VarChar(64)
-  designation    String?         @db.VarChar(120)
-  departmentId   String?         @map("department_id") @db.Uuid
-  managerId      String?         @map("manager_id") @db.Uuid
-  employmentType EmploymentType? @map("employment_type")
-  joinedOn       DateTime?       @map("joined_on") @db.Date
+  avatarFileId      String?         @map("avatar_file_id") @db.Uuid
+  /// Optional TOTP 2FA (P1-10). Seeds are AES-256-GCM encrypted (auth/secret-box.ts).
+  totpSecret        String?         @map("totp_secret")
+  /// Set by setup, moved to totpSecret once the user confirms a code.
+  totpPendingSecret String?         @map("totp_pending_secret")
+  totpEnabledAt     DateTime?       @map("totp_enabled_at") @db.Timestamptz(3)
+  /// Last accepted 30-second step; codes from this step or earlier are refused (no replay).
+  totpLastUsedStep  Int?            @map("totp_last_used_step")
+  status            UserStatus      @default(INVITED)
+  timezone          String          @default("Asia/Karachi") @db.VarChar(64)
+  designation       String?         @db.VarChar(120)
+  departmentId      String?         @map("department_id") @db.Uuid
+  managerId         String?         @map("manager_id") @db.Uuid
+  employmentType    EmploymentType? @map("employment_type")
+  joinedOn          DateTime?       @map("joined_on") @db.Date
   /// Null means "use the organization default".
-  workingDays    Int[]           @map("working_days")
-  workDayStart   String?         @map("work_day_start") @db.VarChar(5)
-  workDayEnd     String?         @map("work_day_end") @db.VarChar(5)
-  skills         String[]
-  lastLoginAt    DateTime?       @map("last_login_at") @db.Timestamptz(3)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  workingDays       Int[]           @map("working_days")
+  workDayStart      String?         @map("work_day_start") @db.VarChar(5)
+  workDayEnd        String?         @map("work_day_end") @db.VarChar(5)
+  skills            String[]
+  lastLoginAt       DateTime?       @map("last_login_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   /// Composite FKs keep department and manager inside the same organization.
   /// NoAction: users and departments are deactivated, never hard-deleted.
@@ -276,6 +287,8 @@ model User {
   ticketViews         TicketView[]
   savedFilters        SavedTicketFilter[]
   ticketTemplates     TicketTemplate[]
+  recoveryCodes       UserRecoveryCode[]
+  twoFactorChallenges TwoFactorChallenge[]
   activeTimer         ActiveTimer?
   notifications       Notification[]
   chatMemberships     ChatChannelMember[]
@@ -1639,4 +1652,39 @@ model TicketTemplate {
   @@unique([projectId, name])
   @@index([projectId, isActive])
   @@map("ticket_templates")
+}
+
+/// One-time 2FA recovery codes (P1-10). Only a SHA-256 hash is stored.
+model UserRecoveryCode {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  codeHash       String    @map("code_hash") @db.VarChar(128)
+  usedAt         DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("user_recovery_codes")
+}
+
+/// Short-lived second step after a correct password when 2FA is on.
+/// Only a hash of the challenge token is stored; 5 attempts, 5 minutes.
+model TwoFactorChallenge {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(128)
+  attempts       Int       @default(0)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt         DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("two_factor_challenges")
 }

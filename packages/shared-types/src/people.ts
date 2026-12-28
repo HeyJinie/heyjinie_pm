@@ -35,6 +35,8 @@ export interface UserDetail extends UserListItem {
   skills: string[];
   teams: { id: string; name: string; teamRole: string | null }[];
   createdAt: string;
+  /** Two-step sign-in is on (P1-10). Never the secret itself. */
+  twoFactorEnabled: boolean;
 }
 
 export interface DepartmentItem {

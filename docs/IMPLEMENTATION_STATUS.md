@@ -28,7 +28,7 @@
 
   The Time page also no longer pre-fills `HEY-101`.
 
-**Not changed:** quick login, which you are changing yourself.
+**Quick login (24 Dec, test-first):** now off unless `QUICK_LOGIN_ENABLED=true`, limited to the organization in `QUICK_LOGIN_ORGANIZATION` (active users only), and startup fails if it is enabled in production. 6 config tests and 9 e2e tests, written before the change.
 
 **Database:** migration `20261223200000_profile_filters_templates` adds `users.avatar_file_id`, `saved_ticket_filters` and `ticket_templates`.
 
@@ -227,7 +227,7 @@ Each child table has a composite tenant foreign key to `users`.
 
 **Seed.** Demo accounts `admin@`, `pm@`, `dev@` and `qa@demo.heyjinie.local`, using the password in `SEED_DEMO_PASSWORD`. Also `invited@demo.heyjinie.local`, with a fresh invitation link printed on every seed run.
 
-**Quick login.** Outside production, the login screen lists every account. Click an active user to sign in without a password. The endpoints return 404 in production.
+**Quick login.** With `QUICK_LOGIN_ENABLED=true` (local only), the login screen lists the active users of `QUICK_LOGIN_ORGANIZATION`. Click one to sign in without a password. The endpoints return 404 in production.
 
 **Tests, 23 Dec 2026:**
 - Unit: 73 (API 37, web 21, shared 15).

@@ -1,7 +1,7 @@
 'use client';
 
 import type { RoleItem, UserDetail } from '@hey/shared-types';
-import { ArrowLeft, LogOut, Plus, UserCheck, UserX, X } from 'lucide-react';
+import { ArrowLeft, KeyRound, LogOut, ShieldOff, Plus, UserCheck, UserX, X } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { mutationErrorMessage, QueryState } from '@/components/states/query-state';
@@ -15,8 +15,10 @@ import { Select } from '@/components/ui/select';
 import {
   useAssignRole,
   useDepartments,
+  useIssueTemporaryPassword,
   usePeoplePicker,
   useRemoveRole,
+  useResetTwoFactor,
   useRevokeUserSessions,
   useRoles,
   useSetUserStatus,
@@ -28,6 +30,7 @@ import { UserAvatar } from '@/features/people/user-avatar';
 import { ApiError } from '@/lib/api-client';
 import { useCan, useCurrentUser } from '@/lib/current-user';
 import { cn } from '@/lib/utils';
+import { CopyField } from './create-account-dialog';
 
 export function UserEditor({ userId }: { userId: string }) {
   const user = useUser(userId);
@@ -379,11 +382,16 @@ function RolesCard({ user }: { user: UserDetail }) {
 function AccessCard({ user }: { user: UserDetail }) {
   const me = useCurrentUser();
   const canDeactivate = useCan('users.deactivate');
+  const canUpdate = useCan('users.update');
   const setStatus = useSetUserStatus(user.id);
   const revoke = useRevokeUserSessions(user.id);
+  const resetTwoFactor = useResetTwoFactor(user.id);
+  const issuePassword = useIssueTemporaryPassword(user.id);
   const isSelf = me.id === user.id;
   const [message, setMessage] = useState<string | null>(null);
-  const error = setStatus.error ?? revoke.error;
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
+  const error = setStatus.error ?? revoke.error ?? resetTwoFactor.error ?? issuePassword.error;
+  const canIssuePassword = canUpdate && !isSelf && user.status !== 'DEACTIVATED';
 
   return (
     <Card>
@@ -394,44 +402,77 @@ function AccessCard({ user }: { user: UserDetail }) {
       <CardContent className="space-y-3">
         {error ? <Alert>{mutationErrorMessage(error)}</Alert> : null}
         {message ? <Alert variant="success">{message}</Alert> : null}
-        {!canDeactivate ? (
+        {temporaryPassword ? (
+          <div className="space-y-2">
+            <Alert variant="success">
+              Share this temporary password with {user.name}. They must change it after signing in.
+            </Alert>
+            <CopyField id="reset-email" label="Email" value={user.email} />
+            <CopyField id="reset-password" label="Temporary password" value={temporaryPassword} />
+          </div>
+        ) : null}
+        {!canDeactivate && !canIssuePassword ? (
           <p className="text-sm text-muted-foreground">You can view access but not change it.</p>
-        ) : isSelf ? (
+        ) : isSelf && !canIssuePassword ? (
           <p className="text-sm text-muted-foreground">You cannot deactivate your own account.</p>
         ) : (
           <div className="flex flex-col gap-2">
-            {user.status === 'DEACTIVATED' ? (
+            {canIssuePassword ? (
               <Button
                 variant="outline"
-                disabled={setStatus.isPending}
-                onClick={() =>
-                  setStatus.mutate('ACTIVE', {
-                    onSuccess: () => setMessage('Employee reactivated.'),
-                  })
-                }
-              >
-                <UserCheck /> Reactivate
-              </Button>
-            ) : (
-              <Button
-                variant="destructive"
-                disabled={setStatus.isPending}
+                disabled={issuePassword.isPending}
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Deactivate ${user.name}? They are signed out everywhere and cannot sign in. Their history is kept.`,
+                      `Issue a new temporary password for ${user.name}? They are signed out everywhere and must change it after signing in.`,
                     )
                   ) {
-                    setStatus.mutate('DEACTIVATED', {
-                      onSuccess: () => setMessage('Employee deactivated and signed out.'),
+                    issuePassword.mutate(undefined, {
+                      onSuccess: (result) => {
+                        setTemporaryPassword(result.temporaryPassword);
+                        setMessage(null);
+                      },
                     });
                   }
                 }}
               >
-                <UserX /> Deactivate
+                <KeyRound /> Issue temporary password
               </Button>
-            )}
-            {user.status === 'ACTIVE' ? (
+            ) : null}
+            {canDeactivate && !isSelf ? (
+              user.status === 'DEACTIVATED' ? (
+                <Button
+                  variant="outline"
+                  disabled={setStatus.isPending}
+                  onClick={() =>
+                    setStatus.mutate('ACTIVE', {
+                      onSuccess: () => setMessage('Employee reactivated.'),
+                    })
+                  }
+                >
+                  <UserCheck /> Reactivate
+                </Button>
+              ) : (
+                <Button
+                  variant="destructive"
+                  disabled={setStatus.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Deactivate ${user.name}? They are signed out everywhere and cannot sign in. Their history is kept.`,
+                      )
+                    ) {
+                      setStatus.mutate('DEACTIVATED', {
+                        onSuccess: () => setMessage('Employee deactivated and signed out.'),
+                      });
+                    }
+                  }}
+                >
+                  <UserX /> Deactivate
+                </Button>
+              )
+            ) : null}
+            {canDeactivate && !isSelf && user.status === 'ACTIVE' ? (
               <Button
                 variant="outline"
                 disabled={revoke.isPending}
@@ -445,6 +486,28 @@ function AccessCard({ user }: { user: UserDetail }) {
                 }
               >
                 <LogOut /> Sign out all devices
+              </Button>
+            ) : null}
+            {canDeactivate && !isSelf && user.twoFactorEnabled ? (
+              <Button
+                variant="outline"
+                disabled={resetTwoFactor.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Turn off two-step sign-in for ${user.name}? Only do this after confirming who is asking, for example a lost phone. They can set it up again from My profile.`,
+                    )
+                  ) {
+                    resetTwoFactor.mutate(undefined, {
+                      onSuccess: () =>
+                        setMessage(
+                          'Two-step sign-in turned off. They can sign in with their password.',
+                        ),
+                    });
+                  }
+                }}
+              >
+                <ShieldOff /> Reset two-step sign-in
               </Button>
             ) : null}
           </div>

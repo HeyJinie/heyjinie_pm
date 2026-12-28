@@ -12,7 +12,9 @@ export default async function LoginPage({ searchParams }: Props) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
   const session = await getSession();
-  if (session.status === 'authenticated') redirect(next);
+  if (session.status === 'authenticated') {
+    redirect(session.user.mustChangePassword ? '/change-password' : next);
+  }
 
   const notice =
     params.reset === '1'

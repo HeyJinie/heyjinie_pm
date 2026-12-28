@@ -129,25 +129,6 @@ describe('Auth (e2e)', () => {
       expect(res.body.error.code).toBe('RATE_LIMITED');
     });
 
-    it('lists every account and signs in an active user without a password', async () => {
-      const active = await createUser('quick', 'ACTIVE');
-      await createUser('pending', 'INVITED', false);
-      const list = await http().get('/api/v1/auth/quick-login-users').expect(200);
-      expect(list.body.data.map((row: { email: string }) => row.email)).toEqual(
-        expect.arrayContaining([active.email, email('pending')]),
-      );
-      const signedIn = await http()
-        .post('/api/v1/auth/quick-login')
-        .send({ email: active.email })
-        .expect(200);
-      expect(signedIn.body.data.user.email).toBe(active.email);
-      await http().get('/api/v1/auth/me').set(authHeaders(signedIn)).expect(200);
-      await http()
-        .post('/api/v1/auth/quick-login')
-        .send({ email: email('pending') })
-        .expect(401);
-    });
-
     it('writes audit entries without secrets', async () => {
       const entries = await prisma.auditLog.findMany({
         where: { organizationId: orgId, action: { startsWith: 'auth.login' } },

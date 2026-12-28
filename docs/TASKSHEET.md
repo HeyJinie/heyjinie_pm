@@ -2,7 +2,7 @@
 
 **Product:** Internal Project Management & Engineering Operations Platform
 **Plan:** `docs/IMPLEMENTATION_PLAN.md`
-**Status:** Phases 0–4 are in the app. Phase 5 local hardening docs and checks are done. Production deploy stays with the hosting environment. Optional P1-10 (2FA) and deferred P1-40 (custom-field screens) remain open. P1-09, P1-39 and P1-41 were done on 23 Dec 2026.
+**Status:** Phases 0–4 are in the app. Phase 5 local hardening docs and checks are done. Production deploy stays with the hosting environment. Deferred P1-40 (custom-field screens) remains open. P1-09, P1-39 and P1-41 were done on 23 Dec 2026; P1-10 (2FA) on 24 Dec 2026.
 **Date:** 23 December 2026
 
 Priority: **P0** must ship in that phase. **P1** should ship in that phase. **P2** can slip to the next phase if recorded.
@@ -55,7 +55,7 @@ Estimate: 3–4 weeks. Exit: admin manages access, PMs create projects, employee
 | P1-07 | HTTP-only cookies, CSRF, auth guards, protected API rejection | M | P1-02 | P0 | Done |
 | P1-08 | Auth UI: login, forgot, reset, invitation acceptance | L | P1-04 | P0 | Done |
 | P1-09 | Profile edit and avatar upload | M | P1-07 | P1 | Done (own profile, photo upload, devices) |
-| P1-10 | Optional TOTP 2FA setup and verification | L | P1-07 | P1 | Pending |
+| P1-10 | Optional TOTP 2FA setup and verification | L | P1-07 | P1 | Done (24 Dec 2026, test-first) |
 | P1-11 | Auth acceptance tests from PRD 4.1 | M | P1-08 | P0 | Done |
 
 ### Organization, departments, teams, employees

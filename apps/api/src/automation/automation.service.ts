@@ -356,7 +356,12 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
           'tickets.update',
         ]);
         await this.tickets.transition(
-          { userId: job.actorUserId, organizationId: job.organizationId, sessionId: 'automation' },
+          {
+            userId: job.actorUserId,
+            organizationId: job.organizationId,
+            sessionId: 'automation',
+            mustChangePassword: false,
+          },
           ticket.id,
           { toStatusId: item.toStatusId },
           permissions,

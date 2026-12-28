@@ -72,6 +72,21 @@ export interface ChatChannelItem {
   teamId: string | null;
   unreadCount: number;
   lastMessageAt: string | null;
+  /** The other person in a direct chat. Null for group and project channels. */
+  peer: UserRef | null;
+}
+
+/** One employee in the chat list, with live presence and any existing DM. */
+export interface ChatContactItem {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  designation: string | null;
+  online: boolean;
+  lastSeenAt: string | null;
+  dmChannelId: string | null;
+  unreadCount: number;
 }
 
 export interface ChatMessageItem {

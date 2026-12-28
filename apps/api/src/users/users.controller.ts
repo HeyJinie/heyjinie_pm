@@ -17,15 +17,17 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { PermissionKey, UserDetail, UserListItem } from '@hey/shared-types';
+import type { CreatedAccount, PermissionKey, UserDetail, UserListItem } from '@hey/shared-types';
 import {
   AVATAR_MAX_BYTES,
   assignRoleSchema,
+  createAccountSchema,
   inviteUserSchema,
   listUsersQuerySchema,
   updateUserSchema,
   updateMyProfileSchema,
   updateUserStatusSchema,
+  type CreateAccountInput,
   type InviteUserInput,
   type ListUsersQuery,
   type UpdateUserInput,
@@ -41,6 +43,7 @@ import { requestMeta } from '../common/http/request-context';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe';
 import { CurrentPermissions } from '../permissions/current-permissions';
 import { RequirePermissions } from '../permissions/permissions.guard';
+import { TwoFactorService } from '../auth/two-factor.service';
 import { ProfileService } from './profile.service';
 import { UsersService } from './users.service';
 
@@ -52,6 +55,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly profile: ProfileService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   @Get()
@@ -62,6 +66,18 @@ export class UsersController {
     @Query(new ZodValidationPipe(listUsersQuerySchema)) query: ListUsersQuery,
   ): Promise<Paginated<UserListItem>> {
     return this.users.list(auth, query);
+  }
+
+  @Post()
+  @RequirePermissions('users.create')
+  @ApiOperation({ summary: 'Create an employee account and return a temporary password once' })
+  create(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentPermissions() permissions: Set<PermissionKey>,
+    @Body(new ZodValidationPipe(createAccountSchema)) body: CreateAccountInput,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<CreatedAccount> {
+    return this.users.createAccount(auth, body, permissions, requestMeta(req));
   }
 
   @Post('invitations')
@@ -167,6 +183,31 @@ export class UsersController {
     @Req() req: AuthenticatedRequest,
   ): Promise<UserDetail> {
     return this.users.setStatus(auth, id, body, requestMeta(req));
+  }
+
+  @Post(':id/temporary-password')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('users.update')
+  @ApiOperation({ summary: 'Issue a new temporary password the admin can share' })
+  issueTemporaryPassword(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', uuid) id: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ temporaryPassword: string }> {
+    return this.users.issueTemporaryPassword(auth, id, requestMeta(req));
+  }
+
+  @Post(':id/2fa/reset')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('users.deactivate')
+  @ApiOperation({ summary: "Turn off an employee's two-step sign-in (lost phone)" })
+  async resetTwoFactor(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', uuid) id: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ twoFactorEnabled: false }> {
+    await this.twoFactor.adminReset(auth, id, requestMeta(req));
+    return { twoFactorEnabled: false };
   }
 
   @Post(':id/sessions/revoke')

@@ -36,6 +36,7 @@ export const scrumKeys = {
   backlog: (project: string, filters: BacklogFilters) => ['backlog', project, filters] as const,
   sprints: (project?: string, status?: string) =>
     ['sprints', project ?? 'all', status ?? ''] as const,
+  openSprints: (project: string) => ['sprints', project, 'open-details'] as const,
   sprint: (id: string) => ['sprints', 'detail', id] as const,
 };
 
@@ -75,6 +76,7 @@ export function useMoveBoardTicket(project: string) {
         client.invalidateQueries({ queryKey: ['board', project] }),
         client.invalidateQueries({ queryKey: ['tickets', project] }),
         client.invalidateQueries({ queryKey: ['backlog', project] }),
+        client.invalidateQueries({ queryKey: scrumKeys.openSprints(project) }),
       ]);
     },
   });
@@ -112,6 +114,21 @@ export function useProjectSprints(project: string, status?: string) {
           `/projects/${project}/sprints${toQueryString({ status })}`,
         )
       ).data,
+    enabled: Boolean(project),
+  });
+}
+
+export function useOpenSprintDetails(project: string) {
+  return useQuery({
+    queryKey: scrumKeys.openSprints(project),
+    queryFn: async () => {
+      const list = (await apiRequest<SprintListItem[]>(`/projects/${project}/sprints`)).data.filter(
+        (sprint) => sprint.status !== 'COMPLETED',
+      );
+      return Promise.all(
+        list.map(async (sprint) => (await apiRequest<SprintDetail>(`/sprints/${sprint.id}`)).data),
+      );
+    },
     enabled: Boolean(project),
   });
 }
@@ -161,20 +178,34 @@ export const useMoveBacklogTickets = (project: string) =>
   useScrumWrite(
     (input: { ticketIds: string[]; sprintId: string }) =>
       send<SprintDetail>(`/projects/${project}/backlog/move`, 'POST', input),
-    (input) => [['backlog', project], scrumKeys.sprints(project), scrumKeys.sprint(input.sprintId)],
+    (input) => [
+      ['backlog', project],
+      scrumKeys.sprints(project),
+      scrumKeys.openSprints(project),
+      scrumKeys.sprint(input.sprintId),
+    ],
   );
 
 export const useCreateSprint = (project: string) =>
   useScrumWrite(
     (input: Record<string, unknown>) =>
       send<SprintDetail>(`/projects/${project}/sprints`, 'POST', input),
-    () => [scrumKeys.sprints(project), scrumKeys.sprints(), scrumKeys.overview],
+    () => [
+      scrumKeys.sprints(project),
+      scrumKeys.openSprints(project),
+      scrumKeys.sprints(),
+      scrumKeys.overview,
+    ],
   );
 
 export const useUpdateSprint = (id: string) =>
   useScrumWrite(
     (input: Record<string, unknown>) => send<SprintDetail>(`/sprints/${id}`, 'PATCH', input),
-    (_input, result) => [scrumKeys.sprint(id), scrumKeys.sprints(result.project.key)],
+    (_input, result) => [
+      scrumKeys.sprint(id),
+      scrumKeys.sprints(result.project.key),
+      scrumKeys.openSprints(result.project.key),
+    ],
   );
 
 export const useStartSprint = (id: string) =>
@@ -183,6 +214,7 @@ export const useStartSprint = (id: string) =>
     (_input, result) => [
       scrumKeys.sprint(id),
       scrumKeys.sprints(result.project.key),
+      scrumKeys.openSprints(result.project.key),
       scrumKeys.overview,
     ],
   );
@@ -194,6 +226,7 @@ export const useCompleteSprint = (id: string) =>
     (_input, result) => [
       scrumKeys.sprint(id),
       scrumKeys.sprints(result.project.key),
+      scrumKeys.openSprints(result.project.key),
       ['backlog', result.project.key],
       scrumKeys.overview,
     ],
@@ -202,17 +235,25 @@ export const useCompleteSprint = (id: string) =>
 export const useAddSprintTickets = (id: string) =>
   useScrumWrite(
     (ticketIds: string[]) => send<SprintDetail>(`/sprints/${id}/tickets`, 'POST', { ticketIds }),
-    (_input, result) => [scrumKeys.sprint(id), ['backlog', result.project.key]],
+    (_input, result) => [
+      scrumKeys.sprint(id),
+      scrumKeys.openSprints(result.project.key),
+      ['backlog', result.project.key],
+    ],
   );
 
 export const useRemoveSprintTicket = (id: string) =>
   useScrumWrite(
     (ticketId: string) => send<SprintDetail>(`/sprints/${id}/tickets/${ticketId}`, 'DELETE'),
-    (_input, result) => [scrumKeys.sprint(id), ['backlog', result.project.key]],
+    (_input, result) => [
+      scrumKeys.sprint(id),
+      scrumKeys.openSprints(result.project.key),
+      ['backlog', result.project.key],
+    ],
   );
 
 export const useReorderSprint = (id: string) =>
   useScrumWrite(
     (ticketIds: string[]) => send<SprintDetail>(`/sprints/${id}/reorder`, 'POST', { ticketIds }),
-    () => [scrumKeys.sprint(id)],
+    (_input, result) => [scrumKeys.sprint(id), scrumKeys.openSprints(result.project.key)],
   );

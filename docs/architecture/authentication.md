@@ -44,9 +44,15 @@ There is no refresh-token endpoint. `POST /auth/refresh` from PRD 8.2 applies on
 5. Create the session row, set the cookie, update `last_login_at`, and write the audit event `auth.login.succeeded`.
 6. Failed attempts write `auth.login.failed` and count toward throttling.
 
-### Local quick login (not production)
+### Local quick login (opt-in, never production)
 
-`GET /auth/quick-login-users` lists every non-deleted account (name, email, status, roles). `POST /auth/quick-login` signs in an `ACTIVE` user without a password and writes `auth.login.succeeded` with `quickLogin: true`. Both routes return 404 when `NODE_ENV=production`. Invited and deactivated users stay listed and cannot sign in.
+Password-less sign-in for local testing. **Off unless** `QUICK_LOGIN_ENABLED=true`, and then `QUICK_LOGIN_ORGANIZATION` (an organization slug) is required. The API refuses to start with it on when `NODE_ENV=production`.
+
+- `GET /auth/quick-login-users` lists the **active** accounts of that organization only (name, email, status, roles).
+- `POST /auth/quick-login` signs in an active user of that organization and writes `auth.login.succeeded` with `quickLogin: true`. Anyone else (invited, deactivated, another organization, unknown) gets the generic 401.
+- When off, both routes return 404 in every environment.
+
+Tests: `src/config/env.spec.ts` and `test/quick-login.e2e-spec.ts` (written test-first).
 
 ### Throttling and brute force
 
@@ -83,9 +89,18 @@ An admin creates an invitation for a user in the `INVITED` state. The invitation
 
 `GET /auth/sessions` lists the caller's active sessions (user agent, IP, last seen). A user can revoke their own sessions. An admin can revoke any user's sessions (P1-05). Deactivating a user revokes all of their sessions in the same transaction.
 
-### Optional TOTP 2FA (P1-10)
+### Optional two-step sign-in (TOTP, P1-10)
 
-RFC 6238 TOTP. The secret is encrypted at rest with an application key, never stored in plain text. One-time recovery codes are stored as hashes.
+Implemented 24 Dec 2026, test-first (`src/auth/two-factor.spec.ts`, `test/two-factor.e2e-spec.ts`).
+
+- **Algorithm:** RFC 6238 TOTP (HMAC-SHA1, 30-second steps, 6 digits), built on `node:crypto` and checked against the RFC test vectors. One step of clock drift either side is accepted.
+- **Setup:** `POST /auth/2fa/setup` returns a base32 secret and an `otpauth://` URL (shown as a QR code). `POST /auth/2fa/enable` with a valid code turns 2FA on and returns 10 recovery codes **once**.
+- **Sign-in:** with 2FA on, a correct password returns `{ twoFactorRequired, challengeToken, expiresAt }` and **no session**. `POST /auth/2fa/verify` with a 6-digit code or a recovery code creates the session. Challenges last 5 minutes, allow 5 wrong codes, work once, and only their SHA-256 hash is stored.
+- **No replay:** the last accepted time step is stored, so each code works once. Recovery codes work once.
+- **At rest:** the secret is AES-256-GCM encrypted with a key derived from `SESSION_SECRET` (HKDF). Recovery codes are stored as SHA-256 hashes. Rotating `SESSION_SECRET` means users set up 2FA again.
+- **Manage:** `POST /auth/2fa/recovery-codes` (needs a current code) and `POST /auth/2fa/disable` (password and code). An admin with `users.deactivate` can `POST /users/:id/2fa/reset` for a lost phone (same organization only).
+- **Audit:** `auth.2fa.enabled`, `auth.2fa.challenge_issued`, `auth.2fa.failed`, `auth.login.succeeded` (with `twoFactor: totp | recovery_code`), `auth.2fa.recovery_codes_regenerated`, `auth.2fa.disabled`, `user.2fa.reset`. No secrets or codes are logged.
+- **Quick login** (local testing only) does not ask for a code.
 
 ## Configuration
 
