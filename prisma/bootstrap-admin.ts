@@ -66,98 +66,102 @@ async function main(): Promise<void> {
       parallelism: 1,
     });
 
-    const user = await prisma.$transaction(async (tx) => {
-      const organization = await tx.organization.upsert({
-        where: { slug: input.slug },
-        update: {},
-        create: { name: input.org, slug: input.slug },
-      });
-
-      const activeSuperAdmins = await tx.userRole.count({
-        where: {
-          organizationId: organization.id,
-          role: { key: SUPER_ADMIN_ROLE },
-          user: { status: 'ACTIVE', deletedAt: null },
-        },
-      });
-      if (activeSuperAdmins > 0) {
-        throw new Error(
-          `organization "${input.slug}" already has an active Super Admin. Sign in as them and use Administration instead.`,
-        );
-      }
-
-      for (const key of PERMISSION_KEYS) {
-        await tx.permission.upsert({
-          where: { key },
-          update: { ...PERMISSIONS[key] },
-          create: { key, ...PERMISSIONS[key] },
+    const user = await prisma.$transaction(
+      async (tx) => {
+        const organization = await tx.organization.upsert({
+          where: { slug: input.slug },
+          update: {},
+          create: { name: input.org, slug: input.slug },
         });
-      }
-      const permissionIds = new Map(
-        (await tx.permission.findMany({ select: { id: true, key: true } })).map((p) => [
-          p.key,
-          p.id,
-        ]),
-      );
-      let superAdminRoleId = '';
-      for (const definition of SYSTEM_ROLES) {
-        const existing = await tx.role.findUnique({
-          where: { organizationId_key: { organizationId: organization.id, key: definition.key } },
+
+        const activeSuperAdmins = await tx.userRole.count({
+          where: {
+            organizationId: organization.id,
+            role: { key: SUPER_ADMIN_ROLE },
+            user: { status: 'ACTIVE', deletedAt: null },
+          },
         });
-        const role =
-          existing ??
-          (await tx.role.create({
-            data: {
-              organizationId: organization.id,
-              key: definition.key,
-              name: definition.name,
-              description: definition.description,
-              isSystem: true,
-            },
-          }));
-        if (!existing || definition.key === SUPER_ADMIN_ROLE) {
-          await tx.rolePermission.createMany({
-            data: definition.permissions.map((key) => ({
-              roleId: role.id,
-              permissionId: permissionIds.get(key)!,
-            })),
-            skipDuplicates: true,
+        if (activeSuperAdmins > 0) {
+          throw new Error(
+            `organization "${input.slug}" already has an active Super Admin. Sign in as them and use Administration instead.`,
+          );
+        }
+
+        for (const key of PERMISSION_KEYS) {
+          await tx.permission.upsert({
+            where: { key },
+            update: { ...PERMISSIONS[key] },
+            create: { key, ...PERMISSIONS[key] },
           });
         }
-        if (definition.key === SUPER_ADMIN_ROLE) superAdminRoleId = role.id;
-      }
+        const permissionIds = new Map(
+          (await tx.permission.findMany({ select: { id: true, key: true } })).map((p) => [
+            p.key,
+            p.id,
+          ]),
+        );
+        let superAdminRoleId = '';
+        for (const definition of SYSTEM_ROLES) {
+          const existing = await tx.role.findUnique({
+            where: { organizationId_key: { organizationId: organization.id, key: definition.key } },
+          });
+          const role =
+            existing ??
+            (await tx.role.create({
+              data: {
+                organizationId: organization.id,
+                key: definition.key,
+                name: definition.name,
+                description: definition.description,
+                isSystem: true,
+              },
+            }));
+          if (!existing || definition.key === SUPER_ADMIN_ROLE) {
+            await tx.rolePermission.createMany({
+              data: definition.permissions.map((key) => ({
+                roleId: role.id,
+                permissionId: permissionIds.get(key)!,
+              })),
+              skipDuplicates: true,
+            });
+          }
+          if (definition.key === SUPER_ADMIN_ROLE) superAdminRoleId = role.id;
+        }
 
-      const clash = await tx.user.findUnique({
-        where: { organizationId_email: { organizationId: organization.id, email: input.email } },
-      });
-      if (clash) {
-        throw new Error(`a user with ${input.email} already exists in "${input.slug}".`);
-      }
-      const created = await tx.user.create({
-        data: {
-          organizationId: organization.id,
-          name: input.name,
-          email: input.email,
-          status: 'ACTIVE',
-          passwordHash,
-          mustChangePassword: true,
-        },
-      });
-      await tx.userRole.create({
-        data: { organizationId: organization.id, userId: created.id, roleId: superAdminRoleId },
-      });
-      await tx.auditLog.create({
-        data: {
-          organizationId: organization.id,
-          actorUserId: null,
-          action: 'admin.bootstrapped',
-          resourceType: 'user',
-          resourceId: created.id,
-          metadata: { via: 'pnpm admin:bootstrap', role: SUPER_ADMIN_ROLE },
-        },
-      });
-      return created;
-    });
+        const clash = await tx.user.findUnique({
+          where: { organizationId_email: { organizationId: organization.id, email: input.email } },
+        });
+        if (clash) {
+          throw new Error(`a user with ${input.email} already exists in "${input.slug}".`);
+        }
+        const created = await tx.user.create({
+          data: {
+            organizationId: organization.id,
+            name: input.name,
+            email: input.email,
+            status: 'ACTIVE',
+            passwordHash,
+            mustChangePassword: true,
+          },
+        });
+        await tx.userRole.create({
+          data: { organizationId: organization.id, userId: created.id, roleId: superAdminRoleId },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: organization.id,
+            actorUserId: null,
+            action: 'admin.bootstrapped',
+            resourceType: 'user',
+            resourceId: created.id,
+            metadata: { via: 'pnpm admin:bootstrap', role: SUPER_ADMIN_ROLE },
+          },
+        });
+        return created;
+        // One round trip per permission: allow for a remote database (e.g. Neon) far from this PC.
+      },
+      { timeout: 120_000, maxWait: 30_000 },
+    );
 
     console.log(`Created Super Admin ${user.email} in organization "${input.slug}".`);
     console.log(`Temporary password: ${password}`);
