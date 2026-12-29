@@ -7,12 +7,15 @@ import { mutationErrorMessage } from '@/components/states/query-state';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DurationInput } from '@/components/ui/duration-input';
 import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
+import { durationError, formatMinutes, toMinutes, type DurationUnit } from '@/lib/duration';
 
 export function TicketExtras({ ticketKey, ticketId }: { ticketKey: string; ticketId: string }) {
   const client = useQueryClient();
-  const [minutes, setMinutes] = useState('30');
+  const [amount, setAmount] = useState('30');
+  const [unit, setUnit] = useState<DurationUnit>('minutes');
   const [description, setDescription] = useState('');
   const [linkKind, setLinkKind] = useState('branch');
   const [linkTitle, setLinkTitle] = useState('');
@@ -34,7 +37,7 @@ export function TicketExtras({ ticketKey, ticketId }: { ticketKey: string; ticke
         body: {
           ticketId,
           startedAt: new Date().toISOString(),
-          minutes: Number(minutes),
+          minutes: toMinutes(amount, unit),
           description,
         },
       }),
@@ -50,10 +53,11 @@ export function TicketExtras({ ticketKey, ticketId }: { ticketKey: string; ticke
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div className="flex flex-wrap gap-2">
-            <Input
-              value={minutes}
-              onChange={(event) => setMinutes(event.target.value)}
-              className="w-20"
+            <DurationInput
+              value={amount}
+              unit={unit}
+              onValueChange={setAmount}
+              onUnitChange={setUnit}
             />
             <Input
               value={description}
@@ -62,9 +66,15 @@ export function TicketExtras({ ticketKey, ticketId }: { ticketKey: string; ticke
             />
             <Button
               size="sm"
-              onClick={() =>
-                void log.mutateAsync().catch((err) => setError(mutationErrorMessage(err)))
-              }
+              onClick={() => {
+                const problem = durationError(amount, unit);
+                if (problem) {
+                  setError(problem);
+                  return;
+                }
+                setError(null);
+                void log.mutateAsync().catch((err) => setError(mutationErrorMessage(err)));
+              }}
             >
               Log
             </Button>
@@ -72,7 +82,7 @@ export function TicketExtras({ ticketKey, ticketId }: { ticketKey: string; ticke
           <ul className="space-y-1">
             {(worklogs.data ?? []).map((item) => (
               <li key={item.id}>
-                {item.user.name} · {item.minutes} min · {item.description}
+                {item.user.name} · {formatMinutes(item.minutes)} · {item.description}
               </li>
             ))}
           </ul>

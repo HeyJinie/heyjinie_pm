@@ -7,9 +7,11 @@ import { mutationErrorMessage, QueryState } from '@/components/states/query-stat
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DurationInput } from '@/components/ui/duration-input';
 import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
 import { calendarDate } from '@/lib/datetime';
+import { durationError, formatMinutes, toMinutes, type DurationUnit } from '@/lib/duration';
 
 /** Organization calendar day (not UTC), so 'today' is right after midnight in Pakistan. */
 const isoDate = (offsetDays = 0) => calendarDate(offsetDays);
@@ -19,7 +21,8 @@ export function TimeView() {
   const [from, setFrom] = useState(isoDate(-6));
   const [to, setTo] = useState(isoDate());
   const [ticketKey, setTicketKey] = useState('');
-  const [minutes, setMinutes] = useState('30');
+  const [amount, setAmount] = useState('30');
+  const [unit, setUnit] = useState<DurationUnit>('minutes');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const timer = useQuery({
@@ -53,7 +56,7 @@ export function TimeView() {
         body: {
           ticketId: ticket.id,
           startedAt: new Date().toISOString(),
-          minutes: Number(minutes),
+          minutes: toMinutes(amount, unit),
           description,
         },
       });
@@ -112,13 +115,11 @@ export function TimeView() {
           <CardTitle>Manual worklog</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Input
-            value={minutes}
-            onChange={(event) => setMinutes(event.target.value)}
-            inputMode="numeric"
-            aria-label="Minutes"
-            placeholder="Minutes"
-            className="w-24"
+          <DurationInput
+            value={amount}
+            unit={unit}
+            onValueChange={setAmount}
+            onUnitChange={setUnit}
           />
           <Input
             value={description}
@@ -130,9 +131,15 @@ export function TimeView() {
           <Button
             disabled={!ticketKey}
             title={ticketKey ? undefined : 'Enter a ticket key above first'}
-            onClick={() =>
-              void log.mutateAsync().catch((err) => setError(mutationErrorMessage(err)))
-            }
+            onClick={() => {
+              const problem = durationError(amount, unit);
+              if (problem) {
+                setError(problem);
+                return;
+              }
+              setError(null);
+              void log.mutateAsync().catch((err) => setError(mutationErrorMessage(err)));
+            }}
           >
             Log time
           </Button>
@@ -202,11 +209,11 @@ export function TimeView() {
           <QueryState query={timesheet}>
             {(report) => (
               <ul className="space-y-1 text-sm">
-                <li>Total {report.totalMinutes} minutes</li>
+                <li>Total {formatMinutes(report.totalMinutes)}</li>
                 {report.rows.map((row) => (
                   <li key={`${row.user.id}-${row.date}`}>
-                    {row.date} · {row.user.name} · {row.minutes} min logged · estimate{' '}
-                    {row.estimateMinutes} min
+                    {row.date} · {row.user.name} · {formatMinutes(row.minutes)} logged · estimate{' '}
+                    {formatMinutes(row.estimateMinutes)}
                   </li>
                 ))}
               </ul>
