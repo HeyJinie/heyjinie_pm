@@ -1,3 +1,4 @@
+import type { UserRef } from './people';
 export interface GithubInstallationItem {
   id: string;
   installationId: string;
@@ -119,4 +120,29 @@ export interface TeamReport {
     loggedMinutes: number;
     estimateMinutes: number;
   }[];
+}
+
+export interface SprintOverviewAssignee {
+  user: UserRef;
+  total: number;
+  done: number;
+}
+
+export interface SprintOverviewItem {
+  id: string;
+  name: string;
+  status: 'PLANNED' | 'ACTIVE' | 'COMPLETED';
+  project: { id: string; key: string; name: string };
+  /** ISO dates (YYYY-MM-DD) or null when the sprint has no dates yet. */
+  startDate: string | null;
+  endDate: string | null;
+  totalTickets: number;
+  doneTickets: number;
+  unassignedTickets: number;
+  assignees: SprintOverviewAssignee[];
+}
+
+export interface SprintOverview {
+  sprints: SprintOverviewItem[];
+  totals: { sprints: number; tickets: number; doneTickets: number; unassignedTickets: number };
 }

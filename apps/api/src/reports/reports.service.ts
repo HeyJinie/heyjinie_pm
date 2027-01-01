@@ -3,6 +3,8 @@ import type {
   OrganizationReport,
   PermissionKey,
   ProjectReport,
+  SprintOverview,
+  SprintOverviewItem,
   TeamReport,
 } from '@hey/shared-types';
 import type { AuthContext } from '../auth/auth-context';
@@ -66,6 +68,82 @@ export class ReportsService {
       doneTickets,
       overdueTickets,
       loggedMinutes: logged._sum.minutes ?? 0,
+    };
+  }
+
+  /** Every sprint with its ticket counts per person. Organization reporting only. */
+  async sprintOverview(
+    auth: AuthContext,
+    orgPermissions: Set<PermissionKey>,
+  ): Promise<SprintOverview> {
+    if (!orgPermissions.has('reports.read_organization')) throw AppException.forbidden();
+    const sprints = await this.prisma.sprint.findMany({
+      where: { organizationId: auth.organizationId },
+      orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+      take: 60,
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        project: { select: { id: true, key: true, name: true } },
+        tickets: {
+          where: { removedAt: null, ticket: { deletedAt: null } },
+          select: {
+            ticket: {
+              select: {
+                status: { select: { category: true } },
+                assignee: { select: { id: true, name: true, email: true, avatarUrl: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const items: SprintOverviewItem[] = sprints.map((sprint) => {
+      const perPerson = new Map<string, SprintOverviewItem['assignees'][number]>();
+      let done = 0;
+      let unassigned = 0;
+      for (const { ticket } of sprint.tickets) {
+        const isDone = ticket.status.category === 'DONE';
+        if (isDone) done += 1;
+        if (!ticket.assignee) {
+          unassigned += 1;
+          continue;
+        }
+        const row = perPerson.get(ticket.assignee.id) ?? {
+          user: ticket.assignee,
+          total: 0,
+          done: 0,
+        };
+        row.total += 1;
+        if (isDone) row.done += 1;
+        perPerson.set(ticket.assignee.id, row);
+      }
+      return {
+        id: sprint.id,
+        name: sprint.name,
+        status: sprint.status,
+        project: sprint.project,
+        startDate: sprint.startDate?.toISOString().slice(0, 10) ?? null,
+        endDate: sprint.endDate?.toISOString().slice(0, 10) ?? null,
+        totalTickets: sprint.tickets.length,
+        doneTickets: done,
+        unassignedTickets: unassigned,
+        assignees: [...perPerson.values()].sort((a, b) => b.total - a.total),
+      };
+    });
+
+    return {
+      sprints: items,
+      totals: {
+        sprints: items.length,
+        tickets: items.reduce((sum, item) => sum + item.totalTickets, 0),
+        doneTickets: items.reduce((sum, item) => sum + item.doneTickets, 0),
+        unassignedTickets: items.reduce((sum, item) => sum + item.unassignedTickets, 0),
+      },
     };
   }
 

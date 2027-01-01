@@ -7,6 +7,7 @@ import { CurrentAuth, type AuthContext } from '../auth/auth-context';
 import { RawResponse } from '../common/http/response-envelope.interceptor';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe';
 import { CurrentPermissions } from '../permissions/current-permissions';
+import { RequirePermissions } from '../permissions/permissions.guard';
 import { ReportsService } from './reports.service';
 
 @ApiTags('reports')
@@ -20,6 +21,12 @@ export class ReportsController {
     @CurrentPermissions() permissions: Set<PermissionKey>,
   ) {
     return this.reports.organization(auth, permissions);
+  }
+
+  @Get('sprints')
+  @RequirePermissions('reports.read_organization')
+  sprints(@CurrentAuth() auth: AuthContext, @CurrentPermissions() permissions: Set<PermissionKey>) {
+    return this.reports.sprintOverview(auth, permissions);
   }
 
   @Get('projects/:id')
