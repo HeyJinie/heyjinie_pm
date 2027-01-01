@@ -6,23 +6,34 @@ import type {
   WorkflowTransitionItem,
 } from '@hey/shared-types';
 
+/** A board column. QA is its own lane; the other lanes follow the status category. */
+export type BoardLane = StatusCategory | 'QA';
+
+export const QA_STATUS_KEY = 'qa_testing';
+
 export const BOARD_MODES: readonly {
-  category: StatusCategory;
+  category: BoardLane;
   name: string;
 }[] = [
   { category: 'TODO', name: 'TO DO' },
   { category: 'IN_PROGRESS', name: 'IN PROGRESS' },
-  { category: 'DONE', name: 'DONE' },
+  { category: 'QA', name: 'QA' },
+  { category: 'DONE', name: 'COMPLETED' },
 ];
 
-const PREFERRED_STATUS_KEYS: Record<StatusCategory, readonly string[]> = {
+const PREFERRED_STATUS_KEYS: Record<BoardLane, readonly string[]> = {
   TODO: ['todo', 'reopened', 'backlog'],
-  IN_PROGRESS: ['in_progress', 'code_review', 'qa_testing', 'blocked', 'on_hold'],
+  IN_PROGRESS: ['in_progress', 'code_review', 'blocked', 'on_hold'],
+  QA: [QA_STATUS_KEY],
   DONE: ['done', 'cancelled'],
 };
 
+export function laneOf(status: Pick<WorkflowStatusItem, 'key' | 'category'>): BoardLane {
+  return status.key === QA_STATUS_KEY ? 'QA' : status.category;
+}
+
 export interface BoardModeColumn {
-  category: StatusCategory;
+  category: BoardLane;
   name: string;
   tickets: BoardTicketItem[];
 }
@@ -35,19 +46,19 @@ export function groupTicketsByMode(columns: BoardColumn[]): BoardModeColumn[] {
   const tickets = columns.flatMap((column) => column.tickets);
   return BOARD_MODES.map((mode) => ({
     ...mode,
-    tickets: tickets.filter((ticket) => ticket.status.category === mode.category),
+    tickets: tickets.filter((ticket) => laneOf(ticket.status) === mode.category),
   }));
 }
 
 export function findModePath(
   fromStatusId: string,
-  target: StatusCategory,
+  target: BoardLane,
   statuses: Map<string, WorkflowStatusItem>,
   transitions: WorkflowTransitionItem[],
 ): WorkflowTransitionItem[] | null {
   const start = statuses.get(fromStatusId);
   if (!start) return null;
-  if (start.category === target) return [];
+  if (laneOf(start) === target) return [];
 
   const outgoing = new Map<string, WorkflowTransitionItem[]>();
   for (const transition of transitions) {
@@ -70,7 +81,7 @@ export function findModePath(
       const nextStatus = statuses.get(transition.toStatusId);
       if (!nextStatus) continue;
       const path = [...current.path, transition];
-      if (nextStatus.category === target) {
+      if (laneOf(nextStatus) === target) {
         if (path.length < bestLength) {
           bestLength = path.length;
           matches.length = 0;

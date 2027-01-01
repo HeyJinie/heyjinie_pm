@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import type {
   BoardDetail,
   BoardTicketItem,
-  StatusCategory,
   TicketPriority,
   WorkflowTransitionItem,
 } from '@hey/shared-types';
@@ -21,7 +20,13 @@ import { Select } from '@/components/ui/select';
 import { UserAvatar } from '@/features/people/user-avatar';
 import { cn } from '@/lib/utils';
 import { scrumKeys, useBacklogOverview, useBoard, useMoveBoardTicket } from './api';
-import { findModePath, groupTicketsByMode, statusesById } from './board-modes';
+import {
+  findModePath,
+  groupTicketsByMode,
+  laneOf,
+  statusesById,
+  type BoardLane,
+} from './board-modes';
 
 function moveTicketOnBoard(
   board: BoardDetail,
@@ -195,8 +200,8 @@ export function BoardView({ projectKey }: { projectKey: string }) {
     }
   }
 
-  function moveToMode(ticket: BoardTicketItem, category: StatusCategory, data: BoardDetail) {
-    if (ticket.status.category === category) return;
+  function moveToMode(ticket: BoardTicketItem, category: BoardLane, data: BoardDetail) {
+    if (laneOf(ticket.status) === category) return;
     const path = findModePath(
       ticket.status.id,
       category,
@@ -268,7 +273,7 @@ export function BoardView({ projectKey }: { projectKey: string }) {
                 </div>
               ) : null}
 
-              <div className="grid min-h-[calc(100vh-14rem)] gap-4 md:grid-cols-3">
+              <div className="grid min-h-[calc(100vh-14rem)] gap-4 md:grid-cols-2 xl:grid-cols-4">
                 {modes.map((column) => (
                   <section
                     key={column.category}
@@ -342,13 +347,13 @@ export function BoardView({ projectKey }: { projectKey: string }) {
                                 value=""
                                 aria-label={`Move ${ticket.key}`}
                                 onChange={(event) => {
-                                  const category = event.target.value as StatusCategory;
+                                  const category = event.target.value as BoardLane;
                                   if (category) moveToMode(ticket, category, data);
                                 }}
                               >
                                 <option value="">Move to…</option>
                                 {modes
-                                  .filter((mode) => mode.category !== ticket.status.category)
+                                  .filter((mode) => mode.category !== laneOf(ticket.status))
                                   .map((mode) => (
                                     <option key={mode.category} value={mode.category}>
                                       {mode.name}
