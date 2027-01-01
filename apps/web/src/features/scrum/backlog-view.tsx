@@ -283,17 +283,24 @@ export function BacklogView({ projectKey }: { projectKey: string }) {
   async function createIssue(sprintId: string | null) {
     const title = draftTitle.trim();
     if (!title) return;
+    // Empty the box right away: on a slow connection every extra Enter or click
+    // would otherwise send the same title again and create another copy.
+    setDraftTitle('');
     await run(async () => {
-      const ticket = await createTicket.mutateAsync({ title, type: 'TASK', priority: 'MEDIUM' });
-      if (sprintId) {
-        await apiRequest(`/sprints/${sprintId}/tickets`, {
-          method: 'POST',
-          body: { ticketIds: [ticket.id] },
-        });
+      try {
+        const ticket = await createTicket.mutateAsync({ title, type: 'TASK', priority: 'MEDIUM' });
+        if (sprintId) {
+          await apiRequest(`/sprints/${sprintId}/tickets`, {
+            method: 'POST',
+            body: { ticketIds: [ticket.id] },
+          });
+        }
+        setCreatingIn(null);
+        setSelectedKey(ticket.key);
+      } catch (err) {
+        setDraftTitle(title); // nothing was created: give the text back
+        throw err;
       }
-      setDraftTitle('');
-      setCreatingIn(null);
-      setSelectedKey(ticket.key);
     });
   }
 

@@ -73,6 +73,9 @@ const listSelect = {
   labels: { select: { label: { select: { id: true, name: true, color: true } } } },
 } as const;
 
+/** The same person creating the same title again within this time gets the first ticket back. */
+const DUPLICATE_WINDOW_MS = 30_000;
+
 @Injectable()
 export class TicketsService {
   constructor(
@@ -170,6 +173,22 @@ export class TicketsService {
     if (!initial) throw AppException.conflict('This project has no workflow statuses.');
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Serialise identical requests (a double click, a retry): the second one
+      // waits, sees the first ticket and returns it instead of making a copy.
+      const lockKey = `${access.projectId}:${auth.userId}:${input.title.toLowerCase()}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const duplicate = await tx.ticket.findFirst({
+        where: {
+          organizationId: auth.organizationId,
+          projectId: access.projectId,
+          reporterId: auth.userId,
+          deletedAt: null,
+          createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+          title: { equals: input.title, mode: 'insensitive' },
+        },
+        select: { id: true, key: true },
+      });
+      if (duplicate) return { ...duplicate, duplicate: true };
       await this.workflows.ensureProjectWorkflow(auth.organizationId, access.projectId, tx);
       const ticketNumber = await this.allocateNumber(tx, access.projectId);
       const key = `${access.key}-${ticketNumber}`;
@@ -236,9 +255,10 @@ export class TicketsService {
         },
         tx,
       );
-      return ticket;
+      return { ...ticket, duplicate: false };
     });
     const detail = await this.get(auth, created.id, orgPermissions);
+    if (created.duplicate) return detail;
     await this.events.ticketChanged({
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
